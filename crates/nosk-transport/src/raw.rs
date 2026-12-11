@@ -335,6 +335,7 @@ pub(crate) fn build_ipv4(
         Protocol::IpProto(_) => payload.clone(),
     };
     let ttl = pkt.ttl_override.unwrap_or(64);
+    let tos = pkt.tos_override.unwrap_or(0);
     let total = 20 + segment.len();
     if total > 65_535 {
         return Err(Error::Config(
@@ -343,7 +344,9 @@ pub(crate) fn build_ipv4(
     }
     let mtu = pkt.fragment_mtu.unwrap_or(u16::MAX).max(28) as usize;
     if total <= mtu || pkt.fragment_mtu.is_none() {
-        return Ok(vec![ipv4_packet(src, dst, protocol, ttl, id, 0, &segment)]);
+        return Ok(vec![ipv4_packet(
+            src, dst, protocol, ttl, tos, id, 0, &segment,
+        )]);
     }
     let chunk_size = ((mtu - 20) / 8).max(1) * 8;
     let mut fragments = Vec::new();
@@ -358,6 +361,7 @@ pub(crate) fn build_ipv4(
             dst,
             protocol,
             ttl,
+            tos,
             id,
             flags | fragment_offset,
             &segment[offset..end],
@@ -373,6 +377,7 @@ fn ipv4_packet(
     dst: Ipv4Addr,
     protocol: u8,
     ttl: u8,
+    tos: u8,
     id: u16,
     flags_offset: u16,
     segment: &[u8],
@@ -380,7 +385,7 @@ fn ipv4_packet(
     let total = 20 + segment.len();
     let mut packet = vec![0u8; total];
     packet[0] = 0x45;
-    packet[1] = 0;
+    packet[1] = tos;
     packet[2..4].copy_from_slice(&(total as u16).to_be_bytes());
     packet[4..6].copy_from_slice(&id.to_be_bytes());
     packet[6..8].copy_from_slice(&flags_offset.to_be_bytes());

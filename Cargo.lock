@@ -419,7 +419,7 @@ dependencies = [
 
 [[package]]
 name = "nosk-ai"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "nosk-common",
  "nosk-transport",
@@ -430,7 +430,7 @@ dependencies = [
 
 [[package]]
 name = "nosk-cli"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "clap",
@@ -455,7 +455,7 @@ dependencies = [
 
 [[package]]
 name = "nosk-common"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "humantime",
  "ipnet",
@@ -468,7 +468,7 @@ dependencies = [
 
 [[package]]
 name = "nosk-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "etherparse",
  "ipnet",
@@ -483,7 +483,7 @@ dependencies = [
 
 [[package]]
 name = "nosk-enrich"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "nosk-common",
  "nosk-core",
@@ -493,7 +493,7 @@ dependencies = [
 
 [[package]]
 name = "nosk-packs"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "bincode",
  "ed25519-dalek",
@@ -508,7 +508,7 @@ dependencies = [
 
 [[package]]
 name = "nosk-probes"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "nosk-common",
  "nosk-core",
@@ -523,7 +523,7 @@ dependencies = [
 
 [[package]]
 name = "nosk-report"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "nosk-common",
  "nosk-core",
@@ -533,7 +533,7 @@ dependencies = [
 
 [[package]]
 name = "nosk-tga"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "ipnet",
  "nosk-common",
@@ -544,7 +544,7 @@ dependencies = [
 
 [[package]]
 name = "nosk-transport"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "etherparse",
  "ipnet",
@@ -559,7 +559,7 @@ dependencies = [
 
 [[package]]
 name = "nosk-wasm"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "nosk-common",
  "serde",
@@ -1211,7 +1211,7 @@ dependencies = [
 
 [[package]]
 name = "xtask"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "bincode",
  "ed25519-dalek",

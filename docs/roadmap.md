@@ -68,18 +68,19 @@ the checklist in [linux.md](linux.md).
    exercised by ARP discovery. ARP discovery is Linux-only (macOS builds get the
    unavailable stub), and the runtime behavior is compile-checked only (see the
    verification note above).
-4. **[P1] WASM is a stable seam without a runtime.**
+4. **[P1] WASM is a stable seam without a runtime, and is no longer default.**
    `crates/nosk-wasm/src/lib.rs` has the ABI types, `ScriptHost`, `Registry`, and
    `API_VERSION`, but `host()` always returns `Error::TransportUnavailable`. No
-   `wasmtime` dependency exists and no module can be instantiated. The spec's
-   deny-by-default capability enforcement at instantiation is absent, and
-   `nosk script run` can never have a registered module.
-5. **[P1] AI is heuristic library code, not an ONNX policy path.**
+   `wasmtime` dependency exists and no module can be instantiated. As of 0.1.1
+   the `wasm` feature is opt-in (default builds report `features: raw,async`)
+   and `nosk script` fails with an explicit "rebuild with --features wasm"
+   error, so release artifacts no longer advertise an executor they lack.
+5. **[P1] AI is heuristic library code, not an ONNX policy path (opt-in).**
    `crates/nosk-ai/src/` has a heuristic `ProbePolicy`, payload mutator, protocol
    selector, and mimicry traits. There is no `ort` dependency, no ONNX loading,
-   and no engine call site: `--ai-policy`/`--mutate` are stored in
-   `ScanConfig.ai` (`crates/nosk-cli/src/lib.rs`) but only validated in
-   `crates/nosk-common/src/config.rs`. No ONNX fixture test.
+   and no engine call site. As of 0.1.1 the `ai` feature is opt-in and
+   `--ai-policy`/`--mutate` fail with a clear "rebuild with --features ai" error
+   in default builds instead of being silently ignored. No ONNX fixture test.
 6. **[P1] AF_XDP and passive capture are declared features with no backend.**
    `crates/nosk-transport/Cargo.toml` has empty `afxdp`/`passive` features;
    `select_backend` in `crates/nosk-core/src/engine.rs` returns explicit
@@ -102,12 +103,14 @@ the checklist in [linux.md](linux.md).
    address string, not a DNS lookup) and `StaticLabels`, plus `enrich_all`.
    Shodan/OSV/Vulners providers are absent, `--enrich` is not parsed, and
    `nosk-enrich` is a workspace dependency of `nosk-cli` with no call site.
-10. **[P1] Stealth/scheduling options are parsed but not all applied.**
-    `--decoy`/`--decoy-ratio`, `--source-port`, IP-ID strategy, and
-    `--randomize-order` reach `ScanConfig` but are not used by the engines
-    (`crates/nosk-core/src/engine.rs` only reads `stealth.ttl`,
-    `stealth.fragment`, and `stealth.jitter`). `--fragment`, `--ttl`, and spoofed
-    sources are applied on the raw path.
+10. **[P2] Stealth/scheduling options are now wired, with one removal.**
+    As of 0.1.1 `--source-port`, `--ip-id`, `--tos`, and `--no-randomize`
+    (permutation ordering) are consumed by the raw engine, and `--seed` makes
+    ordering reproducible. The inert `--decoy`/`--decoy-ratio` flags and their
+    `StealthProfile` fields were removed; decoys return only with a real
+    interleaver. A CLI audit test
+    (`every_cli_flag_has_a_consumer` in `crates/nosk-cli/src/lib.rs`) prevents
+    new inert flags from being added.
 11. **[P2] CLI surface differs from the specification.**
     `nosk passive` is absent; `nosk tga` takes a prefix and flags rather than
     `tga list|seed`; `--script`, `--wasm`, `--enrich`, and in-scan `--tga` flags

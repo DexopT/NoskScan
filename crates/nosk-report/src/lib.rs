@@ -141,9 +141,10 @@ fn render_normal(report: &Report<'_>) -> String {
                 let evidence = &port.evidence;
                 let _ = writeln!(
                     out,
-                    "  matched_on={} rtt={} provenance={:?}",
+                    "  matched_on={} rtt={} evidence={} provenance={:?}",
                     evidence.matched_on,
                     format_duration(evidence.rtt),
+                    evidence.kind.label(),
                     port.provenance
                 );
             }
@@ -333,6 +334,7 @@ fn host_json(host: &HostResult) -> serde_json::Value {
                 "proto": port.proto.name(),
                 "state": port.state.as_str(),
                 "matched_on": port.evidence.matched_on,
+                "evidence_kind": port.evidence.kind.label(),
                 "provenance": serde_json::to_value(&port.provenance).unwrap_or(serde_json::Value::Null),
             });
             if let Some(rtt) = port.rtt {

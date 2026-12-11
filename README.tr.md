@@ -1,7 +1,13 @@
 # NoskScan (`nosk`)
 
-**Rust ile yazılmış, yetenek farkındalığına sahip bir ağ tarayıcısı.
-Önemli olduğunda durum bilgili, gerekmediğinde durum bilgisiz.**
+**Ham soket SYN/UDP, Linux katman-2 keşfi, imzalı parmak izi paketleri ve
+Nmap uyumlu çıktı sunan hızlı, asenkron öncelikli bir IPv4 tarayıcısı.**
+
+> Yükseltmeye (promotion) dayalı iki aşamalı tarama (özgün "önemli olduğunda durum
+> bilgili" tasarımı) bu sürümde yer almıyor: sweep, tarama ve algılama aşamaları tek
+> geçişte çalışıyor. Yükseltme politikası ve durum bilgili eşleştirme deposu
+> `nosk-core` içinde mevcut ve birim testlerle doğrulanıyor; bunların motora
+> bağlanması [docs/roadmap.md](docs/roadmap.md) içinde izlenen 0.2.0 kilometre taşıdır.
 
 [![CI](https://github.com/DexopT/NoskScan/actions/workflows/ci.yml/badge.svg)](https://github.com/DexopT/NoskScan/actions/workflows/ci.yml)
 [![Release](https://github.com/DexopT/NoskScan/actions/workflows/release.yml/badge.svg)](https://github.com/DexopT/NoskScan/actions/workflows/release.yml)
@@ -16,41 +22,41 @@ motoru, yerel Linux katman-2/ARP keşfi, ICMP echo keşfi, imzalı parmak izi
 paketleri ve altı rapor biçimiyle birleştirir — hepsi tek bir `nosk` ikilisi
 üzerinden.
 
-Temel tasarım kuralı basittir: ucuz ve görece durum bilgisiz bir tarama, yanıt
-veren ana makineleri ve açık portları bulur; yalnızca ilginç ana makineler daha
-derin servis/sürüm incelemesine yükseltilir. Yetenekler her zaman her arka uç
-tarafından açıkça bildirilir ve eksik yetenekler sessiz bir emülasyon yerine
-açıklayıcı bir hata üretir.
+Mevcut ardışık düzen keşif → düz port taraması → servis/sürüm algılama
+şeklindedir; her aşama aynı yetenek farkındalıklı taşıyıcı katmanını paylaşır.
+Yetenekler her zaman her arka uç tarafından açıkça bildirilir ve eksik yetenekler
+sessiz bir emülasyon yerine açıklayıcı bir hata üretir.
 
 > ⚠️ **NoskScan'i yalnızca sahibi olduğunuz veya test etmek için açık yazılı
 > izniniz bulunan sistemlere karşı kullanın.** Yetkisiz port taraması, bulunduğunuz
-> yargı bölgesinde yasa dışı olabilir. Bkz. [Güvenlik ve yasal](#güvenlik-ve-yasal).
+> yargı bölgesinde yasa dışı olabilir. Bkz. [Güvenlik ve yasal](#security--legal).
 
 ---
 
 ## İçindekiler
 
-- [Öne çıkanlar](#öne-çıkanlar)
-- [Platform desteği](#platform-desteği)
-- [Kurulum](#kurulum)
-- [Hızlı başlangıç](#hızlı-başlangıç)
-- [Tarama teknikleri](#tarama-teknikleri)
-- [Ana makine keşfi](#ana-makine-keşfi)
-- [Servis ve sürüm tespiti](#servis-ve-sürüm-tespiti)
-- [Çıktı biçimleri](#çıktı-biçimleri)
-- [Yapılandırma dosyası](#yapılandırma-dosyası)
-- [İmzalı paketler](#imzali-paketler)
-- [Mimari](#mimari)
-- [Kalite kapıları ve test](#kalite-kapıları-ve-test)
-- [Sürüm süreci](#sürüm-süreci)
-- [Bilinen sınırlamalar ve yol haritası](#bilinen-sınırlamalar-ve-yol-haritası)
-- [Sorun giderme](#sorun-giderme)
-- [Güvenlik ve yasal](#güvenlik-ve-yasal)
-- [Katkıda bulunma](#katkıda-bulunma)
-- [Lisans](#lisans)
+- [Öne çıkanlar](#highlights)
+- [Platform desteği](#platform-support)
+- [Kurulum](#installation)
+- [Hızlı başlangıç](#quick-start)
+- [Tarama teknikleri](#scanning-techniques)
+- [Ana makine keşfi](#host-discovery)
+- [Servis ve sürüm algılama](#service-and-version-detection)
+- [Çıktı biçimleri](#output-formats)
+- [Yapılandırma dosyası](#configuration-file)
+- [İmzalı paketler](#signed-packs)
+- [Mimari](#architecture)
+- [Kalite kapıları ve test](#quality-gates-and-testing)
+- [Sürüm süreci](#release-process)
+- [Bilinen sınırlamalar ve yol haritası](#known-limitations-and-roadmap)
+- [Sorun giderme](#troubleshooting)
+- [Güvenlik ve yasal](#security--legal)
+- [Katkıda bulunma](#contributing)
+- [Lisans](#license)
 
 ---
 
+<a id="highlights"></a>
 ## Öne çıkanlar
 
 - **Tek bir trait arkasında birden çok taşıyıcı.** Asenkron işletim sistemi
@@ -62,7 +68,7 @@ açıklayıcı bir hata üretir.
   makineler MAC adreslerini her rapora taşır.
 - **Platformlar arası ICMP keşfi.** macOS ve Linux üzerinde ayrıcalıklı ICMP echo
   keşfi; ayrıcalıklar kullanılamadığında otomatik TCP geri düşüşü.
-- **Paket güdümlü servis/sürüm tespiti.** İmzalı bir pakette gönderilen 50 probe
+- **Paket güdümlü servis/sürüm algılama.** İmzalı bir pakette gönderilen 50 probe
   ve 95 eşleşme kuralı; HTTP, TLS, SSH, FTP, SMTP, POP3, IMAP, veritabanları,
   mesaj aracıları, konteyner/orkestrasyon API'leri, uzak masaüstleri, X11 ve UDP
   DNS/NTP/SNMP/mDNS/SSDP kapsanır. Eşzamanlı (32 oturum), kesin/yumuşak güven
@@ -82,6 +88,7 @@ açıklayıcı bir hata üretir.
 
 ---
 
+<a id="platform-support"></a>
 ## Platform desteği
 
 | Yetenek | macOS (arm64/x86_64) | Linux (x86_64/aarch64) |
@@ -91,7 +98,7 @@ açıklayıcı bir hata üretir.
 | Ham IPv4 SYN/FIN/NULL/XMAS/ACK | ✅ root | ✅ root veya `CAP_NET_RAW` |
 | ICMP echo keşfi | ✅ root | ✅ root veya `CAP_NET_RAW` |
 | `AF_PACKET` katman-2 / ARP keşfi | ❌ (yalnızca Linux arka ucu) | ✅ root veya `CAP_NET_RAW` |
-| Servis/sürüm tespiti | ✅ (TCP + UDP) | ✅ (TCP + UDP) |
+| Servis/sürüm algılama | ✅ (TCP + UDP) | ✅ (TCP + UDP) |
 | İşletim sistemi imza eşleştirme | ✅ (sınırlı gözlemler) | ✅ (sınırlı gözlemler) |
 | AF_XDP taşıyıcısı | ❌ derlenmemiş | ❌ derlenmemiş |
 | Pasif yakalama (pcap) | ❌ derlenmemiş | ❌ derlenmemiş |
@@ -105,6 +112,7 @@ doğrulanır. Orijinal şartnameye karşı dürüst boşluk analizi için
 
 ---
 
+<a id="installation"></a>
 ## Kurulum
 
 ### Önceden derlenmiş sürüm çıktıları
@@ -123,10 +131,10 @@ doğrulayın ve `nosk`'u `PATH`'inize koyun:
 
 ```sh
 # Example: macOS arm64
-curl -LO https://github.com/DexopT/NoskScan/releases/latest/download/noskscan-0.1.0-aarch64-apple-darwin.tar.gz
-shasum -a 256 -c noskscan-0.1.0-aarch64-apple-darwin.tar.gz.sha256
-tar -xzf noskscan-0.1.0-aarch64-apple-darwin.tar.gz
-sudo install -m 0755 noskscan-0.1.0-aarch64-apple-darwin/bin/nosk /usr/local/bin/nosk
+curl -LO https://github.com/DexopT/NoskScan/releases/latest/download/noskscan-0.1.1-aarch64-apple-darwin.tar.gz
+shasum -a 256 -c noskscan-0.1.1-aarch64-apple-darwin.tar.gz.sha256
+tar -xzf noskscan-0.1.1-aarch64-apple-darwin.tar.gz
+sudo install -m 0755 noskscan-0.1.1-aarch64-apple-darwin/bin/nosk /usr/local/bin/nosk
 nosk --version
 ```
 
@@ -143,12 +151,46 @@ cargo build --release --locked
 ./target/release/nosk --version
 ```
 
-İkili dosya `target/release/nosk` konumuna yazılır. Varsayılan özellikler
-`raw,async,ai,wasm` şeklindedir; minimal küme de desteklenir:
+İkili dosya `target/release/nosk` konumuna yazılır.
+
+### Özellik bayrakları
+
+Varsayılan derleme, neleri çalıştırabildiği konusunda bilinçli olarak dürüsttür:
+
+| Özellik | Varsayılan | Neyi etkinleştirir |
+| --- | --- | --- |
+| `raw` | ✅ | Ham IPv4 paket taşıyıcısı (SYN/FIN/NULL/XMAS/ACK), spoofing |
+| `async` | ✅ | Tokio TCP connect / UDP taraması |
+| `enrich` | ❌ | Tarama sonrası zenginleştirme sağlayıcıları (bağlantı 0.3.0'da gelir) |
+| `ai` | ❌ | AI politika dikişi; henüz bir ONNX çalışma zamanı bağlı değil (0.4.0) |
+| `wasm` | ❌ | WASM uzantı ABI dikişi; henüz bir `wasmtime` çalışma zamanı bağlı değil (0.4.0) |
+| `afxdp` | ❌ | AF_XDP sıfır kopyalı arka uç (0.5.0) |
+| `passive` | ❌ | Pasif yakalama arka ucu (0.5.0) |
+
+`nosk --version` derlenmiş özellik kümesini yazdırır, örneğin:
+
+```console
+$ nosk --version
+nosk 0.1.1 (features: raw,async)
+```
+
+Minimal derleme desteklenmeye devam eder ve CI'ın doğruladığı derleme budur:
 
 ```sh
 cargo build --release --locked --no-default-features --features async,raw
 ```
+
+### 0.2.0'da gelecekler
+
+Bir sonraki kilometre taşı özgün tasarımı gerçeğe dönüştürüyor:
+
+- ham ve asenkron motorların paylaştığı **birleşik bir karar (verdict) kanalı**;
+- sweep'e uygulanan **ZMap tarzı permütasyon** (`--seed` ile yeniden üretilebilir);
+- **yükseltme (promotion) hattı** (`--promote on-any-response|on-open-only|never`),
+  böylece yalnızca yanıt veren/ilginç ana makineler yavaş sürüm/OS probe'ları alır;
+- `--explain` ile ortaya çıkarılan, `Captured` (ham baytlar) ile
+  `Synthetic { syscall }` (işletim sistemi kararı) olarak ayrılmış **kanıt
+  sadakati**.
 
 ### Sürümü yerel olarak paketleme
 
@@ -176,6 +218,7 @@ kurulumu [docs/linux.md](docs/linux.md) içinde belgelenmiştir.
 
 ---
 
+<a id="quick-start"></a>
 ## Hızlı başlangıç
 
 ```sh
@@ -215,6 +258,7 @@ nosk tga 2001:db8::/32 --seed 2001:db8::1 --scan -p top:100
 
 ---
 
+<a id="scanning-techniques"></a>
 ## Tarama teknikleri
 
 | Teknik | Bayrak / yapılandırma | Arka uç | Notlar |
@@ -235,6 +279,7 @@ Ham tarama **yalnızca IPv4** içindir.
 
 ---
 
+<a id="host-discovery"></a>
 ## Ana makine keşfi
 
 Keşif modu `--discovery <mode>` ile seçilir (ayrıca `nosk discover`):
@@ -261,9 +306,10 @@ Keşif sonuçları, arka ucun gözlemleyebildiği yerlerde MAC adresini içerir 
 
 ---
 
-## Servis ve sürüm tespiti
+<a id="service-and-version-detection"></a>
+## Servis ve sürüm algılama
 
-Tespit her port taramasından sonra otomatik olarak çalışır (devre dışı bırakmak
+Algılama her port taramasından sonra otomatik olarak çalışır (devre dışı bırakmak
 için `--no-service-detect`; zorla açmak için `--service-detect` / `-sV`). Tamamen
 veri güdümlüdür:
 
@@ -283,7 +329,7 @@ veri güdümlüdür:
 Gönderilen paket, en yaygın internet servisleri, TLS ile sarılmış uç noktalar,
 veritabanı el sıkışmaları, konteyner API'leri (Docker, Kubernetes),
 Elasticsearch/Kibana, uzak masaüstü, X11 ve UDP DNS/NTP/SNMP/mDNS/SSDP dahil
-olmak üzere **50 probe / 95 eşleşme kuralı** içerir. Tespit, sınırlı 32
+olmak üzere **50 probe / 95 eşleşme kuralı** içerir. Algılama, sınırlı 32
 oturumluk bir semaforla eşzamanlıdır; böylece geniş taramalar hızlı kalır.
 
 Örnek:
@@ -299,6 +345,7 @@ Host is UP (3 open ports)
 
 ---
 
+<a id="output-formats"></a>
 ## Çıktı biçimleri
 
 | Sink | Bayrak | Açıklama |
@@ -311,12 +358,18 @@ Host is UP (3 open ports)
 | Grepable | `-o grep` / `-oG` | Ana makine başına tek satır Nmap tarzı çıktı |
 
 Raporlar varsayılan olarak **yalnızca açık portları** gösterir; kapalı ve
-filtrelenmiş durumları korumak için `--show-all-ports` geçin. `--explain` kaynak
-ve yanıt kanıtı ekler. `--output-file <path>` (veya Nmap'in `-oX file`,
-stdout için `-oX -`) kullanın.
+filtrelenmiş durumları korumak için `--show-all-ports` geçin. `--explain`, kanıt
+türü dahil olmak üzere kaynak (provenance) ve yanıt kanıtı ekler: **ham
+taşıyıcıda** her kararı belirleyen tam paket baytlarını gösterir
+(`evidence=captured`); **asenkron taşıyıcıda** ise sistem çağrısından türetilen
+kararı gösterir (`evidence=synthetic(connect)` veya
+`evidence=synthetic(sendto/recv)`), çünkü belirleyici paket işletim sistemi
+tarafından tüketilir ve tarayıcıya hiç ulaşmaz. `--output-file <path>` (veya
+Nmap'in `-oX file`, stdout için `-oX -`) kullanın.
 
 ---
 
+<a id="configuration-file"></a>
 ## Yapılandırma dosyası
 
 `--config <file>` ile bir TOML yapılandırması yükleyin; CLI bayrakları dosya
@@ -344,9 +397,16 @@ sinks = ["normal", "json"]
 tam bir örnek için [examples/noskscan.toml](examples/noskscan.toml) dosyasına
 bakın.
 
+Her CLI bayrağının belgelenmiş bir çalışma zamanı tüketicisi vardır
+(`crates/nosk-cli/src/lib.rs` içindeki `every_cli_flag_has_a_consumer` tarafından
+zorunlu kılınır). 0.1.1'de işlevsiz `--decoy` / `--decoy-ratio` bayrakları
+kaldırıldı: hiç gerçekleşmeyen bir tarama şekillendirmesini ima ediyorlardı.
+`--ttl`, `--tos`, `--fragment`, `--ip-id`, `--source-port`, `--no-randomize` ve
+`--seed` ham motora bağlanmıştır.
+
 ---
 
-<a id="imzali-paketler"></a>
+<a id="signed-packs"></a>
 ## İmzalı paketler
 
 Parmak izi verileri ikili dosyada değil, imzalı harici paketlerde yaşar:
@@ -358,7 +418,7 @@ Parmak izi verileri ikili dosyada değil, imzalı harici paketlerde yaşar:
 
 Paketler `NOSKPK01` konteynerini kullanır: gövdenin SHA-256'sını ve bir Ed25519
 imzasını içeren bir TOML başlığı, ardından bir bincode gövdesi. `PackLoader`,
-seriyi kaldırmadan önce özeti ve imzayı doğrular.
+paketi seriden çözmeden önce özeti ve imzayı doğrular.
 
 ```sh
 nosk packs list                  # list and inspect headers
@@ -374,6 +434,7 @@ konteynerleri açmadan incelemeyi mümkün kılar.
 
 ---
 
+<a id="architecture"></a>
 ## Mimari
 
 Katı bir bağımlılık yönüyle on bir kütüphane crate'i artı CLI ikilisi:
@@ -383,7 +444,7 @@ Katı bir bağımlılık yönüyle on bir kütüphane crate'i artı CLI ikilisi:
 | `nosk-common` | Yapılandırma, alan tipleri, hatalar, günlükleme, metrikler |
 | `nosk-transport` | `Transport` trait'i, asenkron soketler, ham IPv4, Linux `AF_PACKET` L2/ARP, ICMP keşfi, arayüz numaralandırma/bağlama |
 | `nosk-core` | Planlayıcı, zamanlayıcı, eşleştirme depoları, yükseltme tipleri, asenkron/ham motorlar, keşif |
-| `nosk-probes` | Servis/sürüm tespiti ve işletim sistemi imza eşleştirme |
+| `nosk-probes` | Servis/sürüm algılama ve işletim sistemi imza eşleştirme |
 | `nosk-packs` | İmzalı paket biçimi, Ed25519 doğrulaması, yükleyici |
 | `nosk-report` | Normal, XML, JSON-lines, CSV, SARIF ve grep sink'leri |
 | `nosk-tga` | 6Scan, RGen ve PMAPD IPv6 hedef üretimi |
@@ -399,10 +460,11 @@ depoları, imzalı harici veri ve tek uzantı ABI'si olarak WASM. Veri akışı 
 ayrıntılar için [docs/architecture.md](docs/architecture.md) dosyasına bakın.
 
 Veri akışı: hedef genişletme → keşif (ARP/ICMP/TCP/UDP) → probe dağıtımı ve
-eşleştirme → servis/sürüm tespiti → raporlama.
+eşleştirme → servis/sürüm algılama → raporlama.
 
 ---
 
+<a id="quality-gates-and-testing"></a>
 ## Kalite kapıları ve test
 
 ```sh
@@ -417,7 +479,7 @@ cargo run -p xtask -- packs && ./target/release/nosk packs verify
 Test paketi 142 test içerir: paket/sağlama toplamı/ARP/eşleştirme mantığı, paket
 ayrıştırma ve imzalama, yapılandırma ayrıştırma, rapor sink'leri, keşif
 planlaması ve geri düşüşler için birim testlerinin yanı sıra connect taramaları ve
-servis tespiti için loopback entegrasyon testleri. Hiçbir test root, Linux veya
+servis algılama için loopback entegrasyon testleri. Hiçbir test root, Linux veya
 harici ağ erişimi gerektirmez; yalnızca Linux'a özgü çalışma zamanı yolları
 kapılanmış/`#[ignore]` edilmiştir.
 
@@ -430,13 +492,14 @@ cargo check --workspace --all-targets --target aarch64-unknown-linux-gnu
 
 ---
 
+<a id="release-process"></a>
 ## Sürüm süreci
 
 Sürümler [`.github/workflows/release.yml`](.github/workflows/release.yml)
 tarafından etiket güdümlü olarak yönetilir:
 
 1. `v*` ile eşleşen bir etiket gönderin (örneğin
-   `git tag v0.1.0 && git push origin v0.1.0`).
+   `git tag v0.1.1 && git push origin v0.1.1`).
 2. CI, **macOS arm64**, **macOS x86_64**, **Linux x86_64** ve **Linux arm64**
    (`gcc-aarch64-linux-gnu` çapraz derlemesi) için sürüm ikilileri oluşturur.
 3. Her iş bir tarball, bağımsız bir ikili ve bir SHA-256 sağlama toplamı
@@ -454,6 +517,7 @@ Yerel paketleme aynı betiği kullanır:
 
 ---
 
+<a id="known-limitations-and-roadmap"></a>
 ## Bilinen sınırlamalar ve yol haritası
 
 NoskScan, nelerin uygulandığı ve uygulanmadığı konusunda dürüsttür. Kaynak
@@ -461,7 +525,7 @@ bağlantılı tam boşluk analizi [docs/roadmap.md](docs/roadmap.md) içinde yer
 Başlıca maddeler:
 
 - **Yükseltme hattı**: `PromotionPolicy` tipleri mevcut ve birim testlerden
-  geçiyor, ancak motor keşif, tarama ve tespiti hâlâ tek geçişte çalıştırıyor.
+  geçiyor, ancak motor keşif, tarama ve algılamayı hâlâ tek geçişte çalıştırıyor.
 - **İşletim sistemi parmak izi**: eşleştirici çalışıyor; şartnamedeki 16 probe'luk
   işletim sistemi paketi uygulanmadı ve başlangıç `os.nosk` dosyasında 5 imza var.
 - **AF_XDP ve pasif pcap**: bildirilen özellik bayrakları var, derlenmiş arka uç
@@ -482,6 +546,7 @@ bakın.
 
 ---
 
+<a id="troubleshooting"></a>
 ## Sorun giderme
 
 | Belirti | Neden / çözüm |
@@ -491,7 +556,7 @@ bakın.
 | ARP keşfi TCP'ye geri düşüyor | Linux'ta değil, arayüzde MAC/IPv4 yok veya ayrıcalıklar eksik |
 | `service pack unavailable` | Depodan çalıştırın veya `--packs-dir` ile imzalı paketler içeren bir dizini gösterin |
 | `top:N requires a signed service pack` | `top:N` için `packs/service.nosk` gerekir; `cargo run -p xtask -- packs` çalıştırın |
-| Boş/anormal servis adları | Tespit en iyi çaba esaslıdır; ikiliyi değil imzalı paketi ayarlayın |
+| Boş/anormal servis adları | Algılama en iyi çaba esaslıdır; ikiliyi değil imzalı paketi ayarlayın |
 | macOS güvenlik duvarı ham yanıtları düşürüyor | Sistem Ayarları → Ağ bölümünde terminale/ikiliye izin verin veya connect taramaları kullanın |
 
 Günlükleme: `-v` ayrıntı düzeyini artırır, `--explain` rapora kanıt ekler,
@@ -499,6 +564,7 @@ Günlükleme: `-v` ayrıntı düzeyini artırır, `--explain` rapora kanıt ekle
 
 ---
 
+<a id="security--legal"></a>
 ## Güvenlik ve yasal
 
 - **Yalnızca sahibi olduğunuz veya test etmek için açık yazılı izniniz bulunan ana
@@ -513,6 +579,7 @@ Günlükleme: `-v` ayrıntı düzeyini artırır, `--explain` rapora kanıt ekle
 
 ---
 
+<a id="contributing"></a>
 ## Katkıda bulunma
 
 Issue'lar ve pull request'ler memnuniyetle karşılanır. PR açmadan önce iş akışı,
@@ -523,6 +590,7 @@ kurallarına uyar: saygılı ve yapıcı olun.
 
 ---
 
+<a id="license"></a>
 ## Lisans
 
 **Apache License, Version 2.0** kapsamında lisanslanmıştır. Tam metin için

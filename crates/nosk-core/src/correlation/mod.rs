@@ -35,9 +35,37 @@ pub struct ProbeHandle {
     pub deadline: Instant,
 }
 
+/// How the evidence behind a verdict was obtained.
+#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+pub enum EvidenceKind {
+    /// Raw bytes captured on a socket. Replayable.
+    #[default]
+    Captured,
+    /// Synthesized from an operating-system verdict (for example a successful
+    /// `connect(2)` call). The exact deciding packet was never seen by this
+    /// process, so the evidence is informative but not replayable.
+    Synthetic {
+        /// Syscall or probe mechanism that produced the verdict.
+        syscall: String,
+    },
+}
+
+impl EvidenceKind {
+    /// Short human-readable label used by `--explain` and JSON output.
+    pub fn label(&self) -> String {
+        match self {
+            Self::Captured => "captured".to_string(),
+            Self::Synthetic { syscall } => format!("synthetic({syscall})"),
+        }
+    }
+}
+
 /// The bytes and structured view that decided a verdict.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ResponseEvidence {
+    /// How the evidence was obtained.
+    #[serde(default)]
+    pub kind: EvidenceKind,
     /// Exact bytes that decided the verdict.
     pub raw: Vec<u8>,
     /// Structured view of those bytes.
@@ -52,11 +80,33 @@ impl ResponseEvidence {
     /// Build evidence from a parsed packet and a rule name.
     pub fn new(parsed: &ParsedPacket, matched_on: impl Into<String>, rtt: Duration) -> Self {
         Self {
+            kind: EvidenceKind::Captured,
             raw: parsed.raw.clone(),
             parsed: parsed.clone(),
             matched_on: matched_on.into(),
             rtt,
         }
+    }
+
+    /// Build timeout evidence: no packet was captured, so the kind is synthetic.
+    pub fn timeout(matched_on: impl Into<String>, rtt: Duration) -> Self {
+        Self {
+            kind: EvidenceKind::Synthetic {
+                syscall: "timeout".to_string(),
+            },
+            raw: Vec::new(),
+            parsed: ParsedPacket::default(),
+            matched_on: matched_on.into(),
+            rtt,
+        }
+    }
+
+    /// Mark this evidence as synthesized from an operating-system verdict.
+    pub fn as_synthetic(mut self, syscall: impl Into<String>) -> Self {
+        self.kind = EvidenceKind::Synthetic {
+            syscall: syscall.into(),
+        };
+        self
     }
 
     /// Build evidence for a probe that produced no wire packet.
@@ -71,7 +121,7 @@ impl ResponseEvidence {
             None,
             None,
         );
-        Self::new(&parsed, matched_on, rtt)
+        Self::new(&parsed, matched_on, rtt).as_synthetic("probe")
     }
 }
 
@@ -153,4 +203,24 @@ pub trait CorrelationStore: Send + Sync {
 
     /// Number of probes currently outstanding.
     fn in_flight(&self) -> usize;
+}
+
+#[cfg(test)]
+mod evidence_tests {
+    use super::*;
+
+    #[test]
+    fn evidence_kind_distinguishes_captured_from_synthetic() {
+        let parsed = ParsedPacket::default();
+        let captured = ResponseEvidence::new(&parsed, "syn_ack", Duration::ZERO);
+        assert_eq!(captured.kind.label(), "captured");
+        let synthetic = captured.clone().as_synthetic("connect");
+        assert_eq!(synthetic.kind.label(), "synthetic(connect)");
+        assert_eq!(
+            ResponseEvidence::timeout("no_response", Duration::ZERO)
+                .kind
+                .label(),
+            "synthetic(timeout)"
+        );
+    }
 }

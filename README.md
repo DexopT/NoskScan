@@ -1,7 +1,13 @@
 # NoskScan (`nosk`)
 
-**A capability-aware network scanner written in Rust. Stateful when it matters,
-stateless when it does not.**
+**A fast, async-first IPv4 scanner with raw-socket SYN/UDP, Linux layer-2
+discovery, signed fingerprint packs, and Nmap-compatible output.**
+
+> Promotion-based two-phase scanning (the original "stateful when it matters"
+> design) is not in this release: the sweep, scan, and detection phases run in a
+> single pass. The promotion policy and stateful correlation store exist in
+> `nosk-core` and are unit-tested; wiring them into the engine is the 0.2.0
+> milestone tracked in [docs/roadmap.md](docs/roadmap.md).
 
 [![CI](https://github.com/DexopT/NoskScan/actions/workflows/ci.yml/badge.svg)](https://github.com/DexopT/NoskScan/actions/workflows/ci.yml)
 [![Release](https://github.com/DexopT/NoskScan/actions/workflows/release.yml/badge.svg)](https://github.com/DexopT/NoskScan/actions/workflows/release.yml)
@@ -16,11 +22,10 @@ with a raw IPv4 packet engine, native Linux layer-2/ARP discovery, ICMP echo
 discovery, signed fingerprint packs, and six report formats — all behind one
 `nosk` binary.
 
-The central design rule is simple: a cheap, stateless-ish sweep finds responsive
-hosts and open ports; only interesting hosts are escalated to deeper
-service/version inspection. Capabilities are always declared explicitly by each
-backend, and missing capabilities produce a descriptive error instead of silent
-emulation.
+The current pipeline is discovery → flat port scan → service/version detection,
+with every phase sharing the same capability-aware transport layer. Capabilities
+are always declared explicitly by each backend, and missing capabilities produce
+a descriptive error instead of silent emulation.
 
 > ⚠️ **Use NoskScan only against systems you own or have explicit written
 > permission to test.** Unauthorized port scanning may be illegal in your
@@ -123,10 +128,10 @@ Download the file matching your platform from the
 
 ```sh
 # Example: macOS arm64
-curl -LO https://github.com/DexopT/NoskScan/releases/latest/download/noskscan-0.1.0-aarch64-apple-darwin.tar.gz
-shasum -a 256 -c noskscan-0.1.0-aarch64-apple-darwin.tar.gz.sha256
-tar -xzf noskscan-0.1.0-aarch64-apple-darwin.tar.gz
-sudo install -m 0755 noskscan-0.1.0-aarch64-apple-darwin/bin/nosk /usr/local/bin/nosk
+curl -LO https://github.com/DexopT/NoskScan/releases/latest/download/noskscan-0.1.1-aarch64-apple-darwin.tar.gz
+shasum -a 256 -c noskscan-0.1.1-aarch64-apple-darwin.tar.gz.sha256
+tar -xzf noskscan-0.1.1-aarch64-apple-darwin.tar.gz
+sudo install -m 0755 noskscan-0.1.1-aarch64-apple-darwin/bin/nosk /usr/local/bin/nosk
 nosk --version
 ```
 
@@ -142,12 +147,45 @@ cargo build --release --locked
 ./target/release/nosk --version
 ```
 
-The binary is written to `target/release/nosk`. Default features are
-`raw,async,ai,wasm`; the minimal set is also supported:
+The binary is written to `target/release/nosk`.
+
+### Feature flags
+
+The default build is deliberately honest about what it can execute:
+
+| Feature | Default | What it enables |
+| --- | --- | --- |
+| `raw` | ✅ | Raw IPv4 packet transport (SYN/FIN/NULL/XMAS/ACK), spoofing |
+| `async` | ✅ | Tokio TCP connect / UDP scanning |
+| `enrich` | ❌ | Post-scan enrichment providers (wiring lands in 0.3.0) |
+| `ai` | ❌ | AI policy seam; no ONNX runtime is linked yet (0.4.0) |
+| `wasm` | ❌ | WASM extension ABI seam; no `wasmtime` runtime is linked yet (0.4.0) |
+| `afxdp` | ❌ | AF_XDP zero-copy backend (0.5.0) |
+| `passive` | ❌ | Passive capture backend (0.5.0) |
+
+`nosk --version` prints the compiled feature set, for example:
+
+```console
+$ nosk --version
+nosk 0.1.1 (features: raw,async)
+```
+
+The minimal build remains supported and is what CI verifies:
 
 ```sh
 cargo build --release --locked --no-default-features --features async,raw
 ```
+
+### Coming in 0.2.0
+
+The next milestone makes the original design real:
+
+- a **unified verdict channel** shared by the raw and async engines;
+- **ZMap-style permutation** applied to the sweep (reproducible with `--seed`);
+- the **promotion pipeline** (`--promote on-any-response|on-open-only|never`) so
+  only responsive/interesting hosts receive slow version/OS probes;
+- **evidence fidelity** split into `Captured` (raw bytes) vs `Synthetic
+  { syscall }` (OS verdict), surfaced by `--explain`.
 
 ### Package a release locally
 
@@ -308,8 +346,13 @@ Host is UP (3 open ports)
 | Grepable | `-o grep` / `-oG` | One-line-per-host Nmap-style output |
 
 Reports show **only open ports by default**; pass `--show-all-ports` to keep
-closed and filtered states. `--explain` adds provenance and response evidence.
-Use `--output-file <path>` (or Nmap's `-oX file`, `-oX -` for stdout).
+closed and filtered states. `--explain` adds provenance and response evidence,
+including the evidence kind: on the **raw transport** it shows the exact packet
+bytes that decided each verdict (`evidence=captured`); on the **async transport**
+it shows the syscall-derived verdict (`evidence=synthetic(connect)` or
+`evidence=synthetic(sendto/recv)`), because the deciding packet is consumed by
+the OS and never reaches the scanner. Use `--output-file <path>` (or Nmap's
+`-oX file`, `-oX -` for stdout).
 
 ---
 
@@ -338,6 +381,12 @@ sinks = ["normal", "json"]
 
 The schema mirrors `ScanConfig` in `crates/nosk-common/src/config.rs`; see
 [examples/noskscan.toml](examples/noskscan.toml) for a complete example.
+
+Every CLI flag has a documented runtime consumer (enforced by
+`every_cli_flag_has_a_consumer` in `crates/nosk-cli/src/lib.rs`). In 0.1.1 the
+inert `--decoy` / `--decoy-ratio` flags were removed: they implied scan shaping
+that never happened. `--ttl`, `--tos`, `--fragment`, `--ip-id`,
+`--source-port`, `--no-randomize` and `--seed` are wired into the raw engine.
 
 ---
 
@@ -427,7 +476,7 @@ cargo check --workspace --all-targets --target aarch64-unknown-linux-gnu
 Releases are tag-driven by
 [`.github/workflows/release.yml`](.github/workflows/release.yml):
 
-1. Push a tag matching `v*` (for example `git tag v0.1.0 && git push origin v0.1.0`).
+1. Push a tag matching `v*` (for example `git tag v0.1.1 && git push origin v0.1.1`).
 2. CI builds release binaries for **macOS arm64**, **macOS x86_64**, **Linux
    x86_64**, and **Linux arm64** (`gcc-aarch64-linux-gnu` cross-compile).
 3. Each job packages a tarball, a standalone binary, and a SHA-256 checksum.

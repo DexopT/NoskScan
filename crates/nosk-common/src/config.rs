@@ -619,10 +619,6 @@ pub struct StealthProfile {
     pub tos: Option<u8>,
     /// Fragment probes at the given MTU.
     pub fragment: Option<u16>,
-    /// Decoy source addresses.
-    pub decoys: Vec<IpAddr>,
-    /// Probability of sending decoys after a real probe, in `0.0..=1.0`.
-    pub decoy_ratio: f32,
     /// Source-port strategy.
     pub source_port: SourcePortStrategy,
     /// Randomize target and port ordering.
@@ -639,8 +635,6 @@ impl Default for StealthProfile {
             ip_id: IpIdStrategy::Random,
             tos: None,
             fragment: None,
-            decoys: Vec::new(),
-            decoy_ratio: 0.0,
             source_port: SourcePortStrategy::Random,
             randomize_order: true,
             jitter: None,
@@ -838,6 +832,11 @@ pub struct ScanConfig {
     pub packs: PacksConfig,
     /// Output settings.
     pub output: OutputConfig,
+    /// Deterministic seed for permutation-based ordering and sampling.
+    ///
+    /// When `None` the engine derives a seed from the wall clock. Set it (via
+    /// `--seed`) to reproduce the exact target/port order of a scan.
+    pub seed: Option<u64>,
     /// Emit provenance and response evidence.
     pub explain: bool,
     /// Set after the privilege check succeeds.
@@ -869,9 +868,6 @@ impl ScanConfig {
             return Err(Error::Config(
                 "parallelism must be greater than zero".into(),
             ));
-        }
-        if !(0.0..=1.0).contains(&self.stealth.decoy_ratio) {
-            return Err(Error::Config("decoy ratio must be within 0.0..=1.0".into()));
         }
         if let SourcePortStrategy::Range(start, end) = self.stealth.source_port {
             if start > end {

@@ -15,9 +15,9 @@ use anyhow::{anyhow, bail, Context as _, Result};
 use clap::{ArgAction, Args, Parser, Subcommand};
 use ipnet::Ipv6Net;
 use nosk_common::{
-    DelayDistribution, DiscoveryMode, Error, HostState, OutputSink, PortSpec, PortState,
-    ScanConfig, ScanTechnique, SourcePortStrategy, TargetSpec, TimingProfile, TimingTemplate,
-    TransportChoice,
+    DelayDistribution, DiscoveryMode, Error, HostState, IpIdStrategy, OutputSink, PortSpec,
+    PortState, ScanConfig, ScanTechnique, SourcePortStrategy, TargetSpec, TimingProfile,
+    TimingTemplate, TransportChoice,
 };
 use nosk_core::{HostResult, PortResult, ScanOutcome};
 use nosk_packs::{decode_container, OsPack, PackLoader, ServicePack};
@@ -30,8 +30,9 @@ use tracing::{info, warn};
 #[derive(Debug, Parser)]
 #[command(
     name = "nosk",
-    version,
-    about = "A capability-aware, stateful-when-it-matters network scanner",
+    version = env!("NOSK_VERSION_LINE"),
+    long_version = env!("NOSK_VERSION_LINE"),
+    about = "A capability-aware network scanner: async, raw IPv4, signed packs, Nmap-compatible output",
     long_about = None
 )]
 struct Cli {
@@ -147,18 +148,18 @@ struct ScanArgs {
     /// Fragment probes at the given MTU (raw backend only).
     #[arg(long = "fragment", value_name = "MTU")]
     fragment: Option<u16>,
-    /// Decoy source addresses.
-    #[arg(long = "decoy", value_name = "ADDR")]
-    decoys: Vec<String>,
-    /// Probability of sending decoys, in `0.0..=1.0`.
-    #[arg(long = "decoy-ratio", value_name = "RATIO")]
-    decoy_ratio: Option<f32>,
+    /// IP identification strategy: random, zero, or increment.
+    #[arg(long = "ip-id", value_name = "STRATEGY")]
+    ip_id: Option<String>,
     /// Source-port strategy: random, a fixed port, or `start-end`.
     #[arg(long = "source-port", value_name = "SPEC")]
     source_port: Option<String>,
     /// Do not randomize target and port ordering.
     #[arg(long = "no-randomize")]
     no_randomize: bool,
+    /// Deterministic seed for target/port permutation (reproducible scans).
+    #[arg(long = "seed", value_name = "U64")]
+    seed: Option<u64>,
     /// Jitter added after the configured delay.
     #[arg(long = "jitter", value_name = "DURATION")]
     jitter: Option<String>,
@@ -535,6 +536,15 @@ fn parse_sink(value: &str) -> Result<OutputSink> {
     }
 }
 
+fn parse_ip_id(value: &str) -> Result<IpIdStrategy> {
+    match value.to_ascii_lowercase().as_str() {
+        "random" => Ok(IpIdStrategy::Random),
+        "zero" => Ok(IpIdStrategy::Zero),
+        "increment" | "inc" => Ok(IpIdStrategy::Increment),
+        other => bail!("unknown IP-ID strategy '{other}' (random, zero, increment)"),
+    }
+}
+
 fn parse_source_port(value: &str) -> Result<SourcePortStrategy> {
     if value.eq_ignore_ascii_case("random") {
         return Ok(SourcePortStrategy::Random);
@@ -650,19 +660,8 @@ fn build_config(context: &Context, args: &ScanArgs) -> Result<ScanConfig> {
     if let Some(mtu) = args.fragment {
         config.stealth.fragment = Some(mtu);
     }
-    if !args.decoys.is_empty() {
-        config.stealth.decoys = args
-            .decoys
-            .iter()
-            .map(|decoy| {
-                decoy
-                    .parse::<IpAddr>()
-                    .with_context(|| format!("invalid decoy address '{decoy}'"))
-            })
-            .collect::<Result<Vec<_>>>()?;
-    }
-    if let Some(ratio) = args.decoy_ratio {
-        config.stealth.decoy_ratio = ratio;
+    if let Some(ip_id) = &args.ip_id {
+        config.stealth.ip_id = parse_ip_id(ip_id)?;
     }
     if let Some(source_port) = &args.source_port {
         config.stealth.source_port = parse_source_port(source_port)?;
@@ -670,13 +669,28 @@ fn build_config(context: &Context, args: &ScanArgs) -> Result<ScanConfig> {
     if args.no_randomize {
         config.stealth.randomize_order = false;
     }
+    if let Some(seed) = args.seed {
+        config.seed = Some(seed);
+    }
     if let Some(jitter) = &args.jitter {
         config.stealth.jitter = Some(parse_duration(jitter)?);
     }
     if let Some(level) = args.mutate {
+        if !cfg!(feature = "ai") {
+            bail!(
+                "--mutate requires the `ai` feature, which is not compiled into this build; \
+                 re-run `cargo build --features ai` (runtime wiring is tracked in docs/roadmap.md)"
+            );
+        }
         config.ai.mutate_level = level;
     }
     if let Some(path) = &args.ai_policy {
+        if !cfg!(feature = "ai") {
+            bail!(
+                "--ai-policy requires the `ai` feature, which is not compiled into this build; \
+                 re-run `cargo build --features ai`"
+            );
+        }
         config.ai.policy = Some(path.clone());
     }
     if args.json {
@@ -1120,6 +1134,7 @@ async fn run_tga(context: &Context, args: TgaArgs) -> Result<()> {
     Ok(())
 }
 
+#[cfg(feature = "wasm")]
 async fn run_script(args: ScriptArgs) -> Result<()> {
     match args.command {
         ScriptCommand::List => {
@@ -1150,6 +1165,14 @@ async fn run_script(args: ScriptArgs) -> Result<()> {
             Ok(())
         }
     }
+}
+
+#[cfg(not(feature = "wasm"))]
+async fn run_script(_args: ScriptArgs) -> Result<()> {
+    bail!(
+        "WASM scripting is not compiled into this build (re-run `cargo build --features wasm`); \
+         the runtime is tracked in docs/roadmap.md as a 0.4.0 feature"
+    )
 }
 
 fn run_explain(args: ExplainArgs) -> Result<()> {
@@ -1409,5 +1432,106 @@ mod tests {
         assert_eq!(config.techniques, vec![ScanTechnique::Connect]);
         assert_eq!(config.timing.parallelism, 256);
         assert!(!config.stealth.randomize_order);
+    }
+
+    /// Every user-visible flag must have a documented consumer.
+    ///
+    /// This test is the guardrail against inert flags: adding a flag without a
+    /// consumption site makes the test fail, so the choice is explicit — wire
+    /// it through, or remove it from the CLI. `--decoy`/`--decoy-ratio` were
+    /// removed in 0.1.1 rather than left inert; the test pins that decision.
+    #[test]
+    fn every_cli_flag_has_a_consumer() {
+        const CONSUMERS: &[(&str, &str)] = &[
+            ("--config", "load_base_config"),
+            ("--packs-dir", "pack loader"),
+            ("--allow-unsigned-packs", "pack loader signature gate"),
+            ("--explain", "config.explain -> report sinks"),
+            ("--verbose", "logging::init"),
+            ("--quiet", "logging::init"),
+            ("--no-color", "logging::init"),
+            ("--ports", "ScanConfig.ports / top:N expansion"),
+            ("--fast", "ScanConfig.ports"),
+            ("--top", "ScanConfig.ports / service pack"),
+            ("--technique", "ScanConfig.techniques -> engine dispatch"),
+            ("--timing", "TimingProfile::for_template"),
+            ("--skip-discovery", "ScanConfig.discovery.mode"),
+            ("--discovery", "ScanConfig.discovery.mode"),
+            ("--discovery-ports", "ScanConfig.discovery.tcp_ports"),
+            ("--discovery-only", "run_discover"),
+            ("--transport", "ScanConfig.transport -> backend selection"),
+            ("--interface", "interface selection"),
+            ("--max-rate", "token bucket"),
+            ("--min-rate", "AIMD controller"),
+            ("--parallelism", "engine concurrency"),
+            ("--retries", "probe retry budget"),
+            ("--scan-delay", "DelaySampler"),
+            ("--host-timeout", "probe_timeout"),
+            ("--no-adaptive", "AIMD controller"),
+            ("--ttl", "raw IP header ttl_override"),
+            ("--tos", "raw IP header tos (validated config)"),
+            ("--fragment", "raw IP fragmentation"),
+            ("--ip-id", "raw IP identification strategy"),
+            ("--source-port", "raw probe source port"),
+            ("--no-randomize", "permutation ordering"),
+            (
+                "--seed",
+                "permutation/sampler seed (scan) and TGA seed (tga)",
+            ),
+            ("--jitter", "DelaySampler"),
+            ("--service-detect", "detection gate (default-on; -sV alias)"),
+            ("--no-service-detect", "detection gate"),
+            ("--show-all-ports", "retain_open_ports"),
+            ("--os", "OS signature matching"),
+            ("--mutate", "AI feature gate + config.ai (runtime 0.4.0)"),
+            ("--ai-policy", "AI feature gate + config.ai (runtime 0.4.0)"),
+            ("--output", "sink selection"),
+            ("--output-file", "report writer"),
+            ("--json", "sink selection"),
+            ("--exclude", "target exclusion"),
+            ("--algorithm", "TGA plugin selection"),
+            ("--count", "TGA batch size"),
+            ("--seeds-file", "TGA seed loading"),
+            ("--scan", "TGA scan mode"),
+            ("--dir", "pack keygen directory"),
+            ("--host", "explain filter"),
+            ("--port", "explain filter"),
+        ];
+        use clap::CommandFactory;
+        let mut flags = std::collections::BTreeSet::new();
+        collect_long_flags(&Cli::command(), &mut flags);
+        let expected: std::collections::BTreeSet<String> = CONSUMERS
+            .iter()
+            .map(|(flag, _)| (*flag).to_string())
+            .collect();
+        assert_eq!(
+            flags, expected,
+            "CLI flags and consumer table diverged; every flag needs a consumer"
+        );
+        assert!(
+            !flags.contains("--decoy"),
+            "--decoy must not exist while inert"
+        );
+        assert!(
+            !flags.contains("--decoy-ratio"),
+            "--decoy-ratio must not exist while inert"
+        );
+        for (flag, consumer) in CONSUMERS {
+            assert!(!consumer.is_empty(), "{flag} needs a documented consumer");
+        }
+    }
+
+    fn collect_long_flags(
+        command: &clap::Command,
+        output: &mut std::collections::BTreeSet<String>,
+    ) {
+        for argument in command.get_arguments() {
+            if let Some(long) = argument.get_long() {
+                output.insert(format!("--{long}"));
+            }
+        }
+        for subcommand in command.get_subcommands() {
+            collect_long_flags(subcommand, output);
+        }
     }
 }

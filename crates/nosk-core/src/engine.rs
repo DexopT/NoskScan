@@ -6,8 +6,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
 use nosk_common::{
-    DiscoveryMode, Error, HostState, Interface, PortState, Protocol, Result, ScanConfig,
-    ScanTechnique, TimingProfile, TransportChoice,
+    DiscoveryMode, Error, HostState, Interface, IpIdStrategy, PortState, Protocol, Result,
+    ScanConfig, ScanTechnique, SourcePortStrategy, TimingProfile, TransportChoice,
 };
 use nosk_transport::{
     arp_discover, icmp_echo_discover, interfaces, is_privileged, select_interface, tcp_probe,
@@ -206,10 +206,12 @@ async fn run_async(config: &ScanConfig, top_ports: &[u16]) -> Result<ScanOutcome
         rate.max(1),
         config.timing.adaptive,
     ));
-    let seed = SystemTime::now()
-        .duration_since(SystemTime::UNIX_EPOCH)
-        .map(|duration| duration.as_nanos() as u64)
-        .unwrap_or(1);
+    let seed = config.seed.unwrap_or_else(|| {
+        SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .map(|duration| duration.as_nanos() as u64)
+            .unwrap_or(1)
+    });
     let sampler = Arc::new(DelaySampler::new(seed));
     let parallelism = config.timing.parallelism.max(4);
     let timeout = probe_timeout(&config.timing);
@@ -234,31 +236,34 @@ async fn run_async(config: &ScanConfig, top_ports: &[u16]) -> Result<ScanOutcome
 
     let semaphore = Arc::new(Semaphore::new(parallelism));
     let mut tasks: JoinSet<(IpAddr, PortResult)> = JoinSet::new();
+    let mut jobs: Vec<(IpAddr, u16, Protocol, ScanTechnique)> = Vec::new();
     for discovered in &live {
-        let address = discovered.addr;
         for (proto, port) in &ports {
-            let permit = match semaphore.clone().acquire_owned().await {
-                Ok(permit) => permit,
-                Err(_) => {
-                    return Err(Error::Other("scan semaphore closed unexpectedly".into()));
-                }
-            };
-            let delay =
-                sampler.sample_with_jitter(&config.timing.scan_delay, config.stealth.jitter);
-            if !delay.is_zero() {
-                tokio::time::sleep(delay).await;
-            }
-            bucket.acquire(1).await;
-            aimd.record_sent(1);
-            let proto = *proto;
-            let port = *port;
-            let technique = choose_technique(&techniques, proto)?;
-            tasks.spawn(async move {
-                let _permit = permit;
-                let result = probe_port(address, port, proto, technique, timeout, retries).await;
-                (address, result)
-            });
+            let technique = choose_technique(&techniques, *proto)?;
+            jobs.push((discovered.addr, *port, *proto, technique));
         }
+    }
+    if config.stealth.randomize_order {
+        shuffle_jobs(&mut jobs, seed);
+    }
+    for (address, port, proto, technique) in jobs {
+        let permit = match semaphore.clone().acquire_owned().await {
+            Ok(permit) => permit,
+            Err(_) => {
+                return Err(Error::Other("scan semaphore closed unexpectedly".into()));
+            }
+        };
+        let delay = sampler.sample_with_jitter(&config.timing.scan_delay, config.stealth.jitter);
+        if !delay.is_zero() {
+            tokio::time::sleep(delay).await;
+        }
+        bucket.acquire(1).await;
+        aimd.record_sent(1);
+        tasks.spawn(async move {
+            let _permit = permit;
+            let result = probe_port(address, port, proto, technique, timeout, retries).await;
+            (address, result)
+        });
     }
 
     while let Some(joined) = tasks.join_next().await {
@@ -353,7 +358,12 @@ async fn probe_port(
         }
     };
     let parsed = ParsedPacket::synthetic(destination, 0);
-    let mut evidence = ResponseEvidence::new(&parsed, detail, rtt);
+    let syscall = if proto == Protocol::Udp {
+        "sendto/recv"
+    } else {
+        "connect"
+    };
+    let mut evidence = ResponseEvidence::new(&parsed, detail, rtt).as_synthetic(syscall);
     evidence.raw = banner;
     PortResult {
         port,
@@ -718,7 +728,13 @@ pub async fn run_raw(config: &ScanConfig, top_ports: &[u16]) -> Result<ScanOutco
     let store = StatelessStore::new(parallelism.saturating_mul(2), 0);
     let timeout = probe_timeout(&config.timing).min(Duration::from_secs(5));
     let mut rng = rand::thread_rng();
-    let mut jobs: VecDeque<(ProbeKey, u32)> = VecDeque::new();
+    let sweep_seed = config.seed.unwrap_or_else(|| {
+        SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .map(|duration| duration.as_nanos() as u64)
+            .unwrap_or(1)
+    });
+    let mut jobs_vec: Vec<(ProbeKey, u32)> = Vec::new();
     for address in &targets {
         if address.is_ipv6() {
             return Err(Error::TransportUnavailable(
@@ -731,9 +747,9 @@ pub async fn run_raw(config: &ScanConfig, top_ports: &[u16]) -> Result<ScanOutco
                     "the raw sweep supports TCP techniques only".into(),
                 ));
             }
-            let src_port = rng.gen_range(32_768..=60_999);
+            let src_port = select_source_port(config.stealth.source_port, &mut rng);
             let seq = rng.gen::<u32>().max(1);
-            jobs.push_back((
+            jobs_vec.push((
                 ProbeKey {
                     dst_ip: *address,
                     dst_port: *port,
@@ -745,11 +761,24 @@ pub async fn run_raw(config: &ScanConfig, top_ports: &[u16]) -> Result<ScanOutco
             ));
         }
     }
+    if config.stealth.randomize_order {
+        use crate::correlation::stateless::Permutation;
+        let permutation = Permutation::new(jobs_vec.len() as u64, sweep_seed);
+        let mut ordered = Vec::with_capacity(jobs_vec.len());
+        for index in 0..jobs_vec.len() as u64 {
+            if let Some(job) = jobs_vec.get(permutation.permute(index) as usize) {
+                ordered.push(*job);
+            }
+        }
+        jobs_vec = ordered;
+    }
+    let mut jobs: VecDeque<(ProbeKey, u32)> = jobs_vec.into();
     let total_jobs = jobs.len();
     let mut hosts: HashMap<IpAddr, HostResult> = HashMap::new();
     for address in &targets {
         hosts.insert(*address, HostResult::new(*address, HostState::Up));
     }
+    let mut ip_id_counter: u16 = rng.gen();
     let mut buffer = vec![0u8; 1 << 20];
     let mut completed = 0usize;
     let mut sent = 0usize;
@@ -776,7 +805,13 @@ pub async fn run_raw(config: &ScanConfig, top_ports: &[u16]) -> Result<ScanOutco
                 _ => TcpFlags::syn(),
             };
             packet.ttl_override = config.stealth.ttl;
+            packet.tos_override = config.stealth.tos;
             packet.fragment_mtu = config.stealth.fragment;
+            packet.ip_id = Some(select_ip_id(
+                config.stealth.ip_id,
+                &mut rng,
+                &mut ip_id_counter,
+            ));
             match transport.send_batch(&[packet]) {
                 Ok(_) => {
                     sent += 1;
@@ -860,6 +895,47 @@ pub async fn run_raw(config: &ScanConfig, top_ports: &[u16]) -> Result<ScanOutco
         backend: "raw",
         interface: interface.name,
     })
+}
+
+/// Shuffle probe jobs with the bijective permutation used by the stateless sweep.
+fn shuffle_jobs<T: Copy>(jobs: &mut [T], seed: u64) {
+    if jobs.len() < 2 {
+        return;
+    }
+    use crate::correlation::stateless::Permutation;
+    let permutation = Permutation::new(jobs.len() as u64, seed);
+    let snapshot = jobs.to_vec();
+    for (index, slot) in jobs.iter_mut().enumerate() {
+        *slot = snapshot[permutation.permute(index as u64) as usize];
+    }
+}
+
+/// Select a source port according to the configured strategy.
+fn select_source_port(strategy: SourcePortStrategy, rng: &mut impl rand::Rng) -> u16 {
+    match strategy {
+        SourcePortStrategy::Random => rng.gen_range(32_768..=60_999),
+        SourcePortStrategy::Fixed(port) => port,
+        SourcePortStrategy::Range(low, high) => {
+            let (low, high) = if low <= high {
+                (low, high)
+            } else {
+                (high, low)
+            };
+            rng.gen_range(low..=high)
+        }
+    }
+}
+
+/// Select an IP identification value according to the configured strategy.
+fn select_ip_id(strategy: IpIdStrategy, rng: &mut impl rand::Rng, counter: &mut u16) -> u16 {
+    match strategy {
+        IpIdStrategy::Random => rng.gen::<u16>(),
+        IpIdStrategy::Zero => 0,
+        IpIdStrategy::Increment => {
+            *counter = counter.wrapping_add(1);
+            *counter
+        }
+    }
 }
 
 fn record_verdict(
@@ -1012,5 +1088,68 @@ mod tests {
         let mut no_mac = interface;
         no_mac.mac = None;
         assert!(!arp_discovery_available(&no_mac));
+    }
+
+    #[test]
+    fn source_port_strategy_is_consumed() {
+        use rand::SeedableRng;
+        let mut rng = rand::rngs::StdRng::seed_from_u64(7);
+        assert_eq!(
+            select_source_port(SourcePortStrategy::Fixed(40_000), &mut rng),
+            40_000
+        );
+        for _ in 0..32 {
+            let port = select_source_port(SourcePortStrategy::Range(10_000, 10_010), &mut rng);
+            assert!((10_000..=10_010).contains(&port));
+            let port = select_source_port(SourcePortStrategy::Random, &mut rng);
+            assert!((32_768..=60_999).contains(&port));
+        }
+    }
+
+    #[test]
+    fn ip_id_strategy_is_consumed() {
+        use rand::SeedableRng;
+        let mut rng = rand::rngs::StdRng::seed_from_u64(11);
+        let mut counter = 0u16;
+        assert_eq!(select_ip_id(IpIdStrategy::Zero, &mut rng, &mut counter), 0);
+        assert_eq!(
+            select_ip_id(IpIdStrategy::Increment, &mut rng, &mut counter),
+            1
+        );
+        assert_eq!(
+            select_ip_id(IpIdStrategy::Increment, &mut rng, &mut counter),
+            2
+        );
+        let random = select_ip_id(IpIdStrategy::Random, &mut rng, &mut counter);
+        let mut second_rng = rand::rngs::StdRng::seed_from_u64(11);
+        let mut second_counter = 0u16;
+        let _ = select_ip_id(IpIdStrategy::Zero, &mut second_rng, &mut second_counter);
+        let _ = select_ip_id(
+            IpIdStrategy::Increment,
+            &mut second_rng,
+            &mut second_counter,
+        );
+        let _ = select_ip_id(
+            IpIdStrategy::Increment,
+            &mut second_rng,
+            &mut second_counter,
+        );
+        assert_eq!(
+            random,
+            select_ip_id(IpIdStrategy::Random, &mut second_rng, &mut second_counter)
+        );
+    }
+
+    #[test]
+    fn shuffle_is_deterministic_and_bijective() {
+        let mut first: Vec<u32> = (0..64).collect();
+        let mut second: Vec<u32> = (0..64).collect();
+        shuffle_jobs(&mut first, 42);
+        shuffle_jobs(&mut second, 42);
+        assert_eq!(first, second);
+        assert_ne!(first, (0..64).collect::<Vec<u32>>());
+        let mut sorted = first.clone();
+        sorted.sort_unstable();
+        assert_eq!(sorted, (0..64).collect::<Vec<u32>>());
     }
 }

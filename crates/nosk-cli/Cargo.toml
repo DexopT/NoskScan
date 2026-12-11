@@ -11,13 +11,17 @@ name = "nosk"
 path = "src/main.rs"
 
 [features]
-default = ["raw", "async", "ai", "wasm"]
+default = ["raw", "async"]
 raw = []
 async = []
 afxdp = ["nosk-transport/afxdp"]
 passive = ["nosk-transport/passive"]
-ai = []
-wasm = []
+enrich = ["dep:nosk-enrich"]
+# Optional runtimes. Neither is linked by default: `ai` and `wasm` today are
+# ABI/heuristic seams, and advertising them in the default binary would overstate
+# what it can execute. See docs/roadmap.md.
+ai = ["dep:nosk-ai"]
+wasm = ["dep:nosk-wasm"]
 
 [dependencies]
 nosk-common.workspace = true
@@ -25,9 +29,9 @@ nosk-core.workspace = true
 nosk-transport.workspace = true
 nosk-probes.workspace = true
 nosk-tga.workspace = true
-nosk-ai.workspace = true
-nosk-wasm.workspace = true
-nosk-enrich.workspace = true
+nosk-ai = { workspace = true, optional = true }
+nosk-wasm = { workspace = true, optional = true }
+nosk-enrich = { workspace = true, optional = true }
 nosk-packs.workspace = true
 nosk-report.workspace = true
 tokio.workspace = true

@@ -286,12 +286,10 @@ impl CorrelationStore for StatelessStore {
             } else {
                 PortState::Filtered
             };
-            let evidence = ResponseEvidence {
-                raw: Vec::new(),
-                parsed: ParsedPacket::default(),
-                matched_on: "retry_budget_exhausted".into(),
-                rtt: now.saturating_duration_since(entry.sent_at),
-            };
+            let evidence = ResponseEvidence::timeout(
+                "retry_budget_exhausted",
+                now.saturating_duration_since(entry.sent_at),
+            );
             let verdict = match state {
                 PortState::OpenFiltered => Verdict::OpenFiltered { evidence },
                 PortState::Closed => Verdict::Closed { evidence },

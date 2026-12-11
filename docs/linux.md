@@ -41,9 +41,10 @@ cargo build --release --locked
 ./target/release/nosk --version
 ```
 
-Default features are `raw,async,ai,wasm`. The minimal feature set is also
-supported (it currently produces the same code paths because the optional
-backends are stubs in this build):
+Default features are `raw,async`. Optional runtime seams (`ai`, `wasm`,
+`enrich`, `afxdp`, `passive`) are opt-in and are not linked by default; run
+`nosk --version` to see the compiled set. The minimal feature set is also
+supported:
 
 ```sh
 cargo build --release --locked --no-default-features --features async,raw

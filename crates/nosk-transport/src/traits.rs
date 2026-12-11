@@ -162,6 +162,8 @@ pub struct OutboundPacket {
     pub src_port_override: Option<u16>,
     /// Override for the IP time-to-live.
     pub ttl_override: Option<u8>,
+    /// Override for the IP type-of-service byte.
+    pub tos_override: Option<u8>,
     /// Spoofed source address, when the backend supports it.
     pub spoof_src: Option<IpAddr>,
     /// Fragment the packet at this MTU.
@@ -182,6 +184,7 @@ impl OutboundPacket {
             ip_id: None,
             src_port_override: None,
             ttl_override: None,
+            tos_override: None,
             spoof_src: None,
             fragment_mtu: None,
         }

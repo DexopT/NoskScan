@@ -233,29 +233,17 @@ impl StatefulStore {
         match technique {
             ScanTechnique::Fin | ScanTechnique::Null | ScanTechnique::Xmas => {
                 Verdict::OpenFiltered {
-                    evidence: ResponseEvidence {
-                        raw: Vec::new(),
-                        parsed: ParsedPacket::default(),
-                        matched_on: "no_response.open_filtered".into(),
-                        rtt: Duration::ZERO,
-                    },
+                    evidence: ResponseEvidence::timeout(
+                        "no_response.open_filtered",
+                        Duration::ZERO,
+                    ),
                 }
             }
             ScanTechnique::Ack => Verdict::Filtered {
-                evidence: ResponseEvidence {
-                    raw: Vec::new(),
-                    parsed: ParsedPacket::default(),
-                    matched_on: "no_response.filtered".into(),
-                    rtt: Duration::ZERO,
-                },
+                evidence: ResponseEvidence::timeout("no_response.filtered", Duration::ZERO),
             },
             _ => Verdict::Filtered {
-                evidence: ResponseEvidence {
-                    raw: Vec::new(),
-                    parsed: ParsedPacket::default(),
-                    matched_on: "retry_budget_exhausted".into(),
-                    rtt: Duration::ZERO,
-                },
+                evidence: ResponseEvidence::timeout("retry_budget_exhausted", Duration::ZERO),
             },
         }
     }
