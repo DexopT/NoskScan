@@ -135,6 +135,17 @@ pub async fn udp_probe(addr: SocketAddr, payload: &[u8], timeout: Duration) -> P
 }
 
 fn classify_tcp_error(err: &io::Error) -> PortState {
+    // Winsock error codes are not always mapped to a concrete `ErrorKind` by
+    // the standard library, so classify them explicitly on Windows.
+    #[cfg(windows)]
+    {
+        match err.raw_os_error() {
+            Some(10061) => return PortState::Closed, // WSAECONNREFUSED
+            Some(10060) | Some(10051) | Some(10065) => return PortState::Filtered, // timeout/unreachable
+            Some(10054) => return PortState::Closed,                               // WSAECONNRESET
+            _ => {}
+        }
+    }
     match err.kind() {
         io::ErrorKind::ConnectionRefused => PortState::Closed,
         io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock | io::ErrorKind::AddrNotAvailable => {
