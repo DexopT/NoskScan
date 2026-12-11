@@ -16,7 +16,7 @@ raw = []
 async = []
 afxdp = ["nosk-transport/afxdp"]
 passive = ["nosk-transport/passive"]
-enrich = ["dep:nosk-enrich"]
+enrich = ["dep:nosk-enrich", "nosk-enrich/http"]
 # Optional runtimes. Neither is linked by default: `ai` and `wasm` today are
 # ABI/heuristic seams, and advertising them in the default binary would overstate
 # what it can execute. See docs/roadmap.md.

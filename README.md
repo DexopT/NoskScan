@@ -42,6 +42,8 @@ descriptive error instead of silent emulation.
 - [Scanning techniques](#scanning-techniques)
 - [Host discovery](#host-discovery)
 - [Service and version detection](#service-and-version-detection)
+- [OS fingerprinting](#os-fingerprinting)
+- [Enrichment](#enrichment)
 - [Output formats](#output-formats)
 - [Configuration file](#configuration-file)
 - [Signed packs](#signed-packs)
@@ -75,6 +77,19 @@ descriptive error instead of silent emulation.
   databases, message brokers, container/orchestration APIs, remote desktops,
   X11, and UDP DNS/NTP/SNMP/mDNS/SSDP. Concurrent (32 sessions) with hard/soft
   confidence and response caching.
+- **OS fingerprinting.** A 16-probe Nmap-style suite (SEQ/OPS/WIN/ECN, T1–T7,
+  U1, IE) extracts TTL/window/DF/IP-ID/MSS/option-order/sequence observations and
+  matches them against an **83-signature signed corpus** spanning Linux, Windows,
+  BSD, macOS, Solaris, Android, and embedded devices.
+- **Post-scan enrichment (opt-in).** Shodan InternetDB, OSV and Vulners
+  providers with a shared configurable rate limiter, real reverse DNS, and
+  attributable findings that never overwrite active scan results.
+- **Streaming reports.** Every sink writes each host record as it completes and
+  flushes immediately (`--buffer` restores whole-document rendering); XML output
+  is validated against the Nmap DTD in CI.
+- **Broad raw technique coverage.** SYN/FIN/NULL/XMAS/ACK, **SCTP INIT**,
+  **IP-protocol**, and **idle/zombie** scans, with explicit capability
+  degradation on async backends.
 - **Signed external data.** No fingerprint regex, OS signature, port table, or
   policy model is compiled into the binary. Everything comes from Ed25519-signed
   packs with SHA-256 digests.
@@ -93,19 +108,21 @@ descriptive error instead of silent emulation.
 
 ## Platform support
 
-| Capability | macOS (arm64/x86_64) | Linux (x86_64/aarch64) |
-| --- | --- | --- |
-| Async TCP connect scan | ✅ unprivileged | ✅ unprivileged |
-| Async UDP scan | ✅ unprivileged | ✅ unprivileged |
-| Raw IPv4 SYN/FIN/NULL/XMAS/ACK | ✅ root | ✅ root or `CAP_NET_RAW` |
-| ICMP echo discovery | ✅ root | ✅ root or `CAP_NET_RAW` |
-| `AF_PACKET` layer-2 / ARP discovery | ❌ (Linux-only backend) | ✅ root or `CAP_NET_RAW` |
-| Service/version detection | ✅ (TCP + UDP) | ✅ (TCP + UDP) |
-| OS signature matching | ✅ (limited observations) | ✅ (limited observations) |
-| AF_XDP transport | ❌ not compiled | ❌ not compiled |
-| Passive capture (pcap) | ❌ not compiled | ❌ not compiled |
-| WASM extension runtime | ⚠️ ABI seam only | ⚠️ ABI seam only |
-| ONNX AI policy | ⚠️ heuristic only | ⚠️ heuristic only |
+| Capability | macOS (arm64/x86_64) | Linux (x86_64/aarch64) | Windows |
+| --- | --- | --- | --- |
+| Async TCP connect scan | ✅ unprivileged | ✅ unprivileged | ✅ unprivileged |
+| Async UDP scan | ✅ unprivileged | ✅ unprivileged | ✅ unprivileged |
+| Raw IPv4 SYN/FIN/NULL/XMAS/ACK | ✅ root | ✅ root / `CAP_NET_RAW` | ❌ async-only build |
+| SCTP INIT / IP-protocol scans | ✅ root | ✅ root / `CAP_NET_RAW` | ❌ |
+| Idle (zombie) scan | ✅ root + zombie | ✅ root / `CAP_NET_RAW` + zombie | ❌ |
+| ICMP echo discovery | ✅ root | ✅ root / `CAP_NET_RAW` | ❌ |
+| `AF_PACKET` layer-2 / ARP discovery | ❌ (Linux-only backend) | ✅ root / `CAP_NET_RAW` | ❌ |
+| Service/version detection | ✅ TCP + UDP | ✅ TCP + UDP | ✅ |
+| Active OS fingerprinting | ✅ privileged | ✅ privileged | ❌ (needs raw) |
+| AF_XDP transport | ❌ not compiled | ❌ not compiled | ❌ |
+| Passive capture (pcap) | ❌ not compiled | ❌ not compiled | ❌ |
+| WASM extension runtime | ⚠️ ABI seam only | ⚠️ ABI seam only | ⚠️ ABI seam only |
+| ONNX AI policy | ⚠️ heuristic only | ⚠️ heuristic only | ⚠️ heuristic only |
 
 Builds are exercised in CI on Ubuntu and macOS, and cross-checked for
 `x86_64-unknown-linux-gnu` and `aarch64-unknown-linux-gnu`. See
@@ -132,10 +149,10 @@ Download the file matching your platform from the
 
 ```sh
 # Example: macOS arm64
-curl -LO https://github.com/DexopT/NoskScan/releases/latest/download/noskscan-0.2.0-aarch64-apple-darwin.tar.gz
-shasum -a 256 -c noskscan-0.2.0-aarch64-apple-darwin.tar.gz.sha256
-tar -xzf noskscan-0.2.0-aarch64-apple-darwin.tar.gz
-sudo install -m 0755 noskscan-0.2.0-aarch64-apple-darwin/bin/nosk /usr/local/bin/nosk
+curl -LO https://github.com/DexopT/NoskScan/releases/latest/download/noskscan-0.3.0-aarch64-apple-darwin.tar.gz
+shasum -a 256 -c noskscan-0.3.0-aarch64-apple-darwin.tar.gz.sha256
+tar -xzf noskscan-0.3.0-aarch64-apple-darwin.tar.gz
+sudo install -m 0755 noskscan-0.3.0-aarch64-apple-darwin/bin/nosk /usr/local/bin/nosk
 nosk --version
 ```
 
@@ -161,7 +178,7 @@ The default build is deliberately honest about what it can execute:
 | --- | --- | --- |
 | `raw` | ✅ | Raw IPv4 packet transport (SYN/FIN/NULL/XMAS/ACK), spoofing |
 | `async` | ✅ | Tokio TCP connect / UDP scanning |
-| `enrich` | ❌ | Post-scan enrichment providers (wiring lands in 0.3.0) |
+| `enrich` | ❌ | Post-scan Shodan/OSV/Vulners enrichment (links a TLS HTTP client) |
 | `ai` | ❌ | AI policy seam; no ONNX runtime is linked yet (0.4.0) |
 | `wasm` | ❌ | WASM extension ABI seam; no `wasmtime` runtime is linked yet (0.4.0) |
 | `afxdp` | ❌ | AF_XDP zero-copy backend (0.5.0) |
@@ -171,7 +188,7 @@ The default build is deliberately honest about what it can execute:
 
 ```console
 $ nosk --version
-nosk 0.2.0 (features: raw,async)
+nosk 0.3.0 (features: raw,async)
 ```
 
 The minimal build remains supported and is what CI verifies:
@@ -180,17 +197,16 @@ The minimal build remains supported and is what CI verifies:
 cargo build --release --locked --no-default-features --features async,raw
 ```
 
-### What 0.2.0 adds
+### What 0.3.0 adds
 
-- **Unified verdict channel**: both the raw and async engines emit `ScanVerdict`
-  events through one channel; a single merger assembles every `PortResult`, so
-  provenance and evidence cannot drift between transports.
-- **ZMap-style permutation** applied to both sweeps, reproducible with `--seed`.
-- **Promotion pipeline**: `--promote on-any-response` (default),
-  `--promote on-open-only`, or `--promote never`. The deep service/version and
-  OS phase runs only for promoted hosts, and `nosk` logs the promoted count.
-- **Evidence fidelity**: `Captured` (raw bytes seen on a socket) vs
-  `Synthetic { syscall }` (OS verdict), surfaced by `--explain`.
+- **OS fingerprinting**: full 16-probe suite, active IPv4 fingerprinting, and an
+  83-signature signed corpus.
+- **SCTP INIT, IP-protocol and idle/zombie** scanning on the raw backend.
+- **Enrichment**: Shodan/OSV/Vulners providers, real reverse DNS, rate limiting
+  and attributable findings (opt-in `enrich` feature).
+- **Reports**: streaming per-host sinks with `--buffer`, DTD-validated XML.
+- **Windows**: async-only build in CI, with raw/L2/ICMP degradation handled by the
+  capability contract.
 
 The engine-side deep phase still runs in the CLI (which owns the probe pack);
 `nosk-core` emits promotions and the complete sweep results. See
@@ -258,6 +274,19 @@ sudo nosk discover 192.168.1.0/24 --discovery arp   # Linux layer-2 + MACs
 # 9. Raw SYN scan (root / CAP_NET_RAW).
 sudo nosk scan 192.0.2.10 -p 1-1024 -s syn -e en0
 
+# 9b. SCTP INIT and IP-protocol scans (raw).
+sudo nosk scan 192.0.2.10 -p 1024-4096 -s sctp
+sudo nosk scan 192.0.2.10 -s ip-proto
+
+# 9c. Active OS fingerprinting of promoted hosts (raw).
+sudo nosk scan 192.0.2.10 -p 22,80,443 -s syn --os --promote on-open-only
+
+# 9c2. Idle (zombie) scan; the zombie must have a predictable IP-ID.
+sudo nosk scan 192.0.2.10 -p 22,80,443 -s idle --zombie 192.0.2.50
+
+# 9d. Post-scan enrichment (build with --features enrich).
+nosk scan 192.0.2.10 -p 22,80,443 --enrich shodan --enrich-rate 1
+
 # 10. IPv6 target generation, optionally followed by a scan.
 nosk tga 2001:db8::/32 --seed 2001:db8::1 --count 64
 nosk tga 2001:db8::/32 --seed 2001:db8::1 --scan -p top:100
@@ -276,7 +305,9 @@ nosk tga 2001:db8::/32 --seed 2001:db8::1 --scan -p top:100
 | NULL | `-s null` (`-sN`) | raw IPv4 | No TCP flags |
 | XMAS | `-s xmas` (`-sX`) | raw IPv4 | FIN+PSH+URG |
 | ACK | `-s ack` (`-sA`) | raw IPv4 | Firewall mapping; never "open" |
-| SCTP / IP-proto / idle | — | — | Parsed but rejected with an explicit `TransportUnavailable` error |
+| SCTP INIT | `-s sctp` (`-sY`) | raw IPv4 | INIT-ACK → open, ABORT → closed, silence → filtered |
+| IP protocol | `-s ip-proto` (`-sO`) | raw IPv4 | Protocol-unreachable → closed; any response → open |
+| Idle (zombie) | `-s idle` (`-sI`) + `--zombie <IP>` | raw IPv4 | IP-ID delta: +1 closed, +2 open, noise/filtered otherwise |
 
 Raw techniques run one probe per target/port pair through the stateless
 correlation store, honour TTL overrides, fragmentation, spoofed source
@@ -347,6 +378,55 @@ Host is UP (3 open ports)
 
 ---
 
+## OS fingerprinting
+
+`--os` runs after the promotion deep phase, only for promoted hosts:
+
+1. On a privileged host the **active suite** sends the 16 Nmap-style probes
+   (TSEQ SEQ/OPS/WIN/ECN, T1–T7, U1, IE) and extracts per-response observations:
+   TTL, TCP window, DF, IP-ID, MSS, TCP option order, timestamps, flags,
+   sequence/acknowledgment numbers and ICMP type/code.
+2. The observations are matched against the signed `packs/os.nosk` corpus
+   (**83 signatures**, accuracy 60–98) and the highest-accuracy match becomes
+   `HostResult.os`.
+3. Unprivileged runs fall back to TTL/window observations already present in the
+   port results, then report zero matches honestly.
+
+Active fingerprinting is IPv4-only and targets TCP port 80 plus UDP 33434; hosts
+with an open TCP port give the richest signatures, but closed-port RSTs and ICMP
+still yield TTL/window matches. The signature corpus is external data — extend
+it via `xtask` and signed packs, never in analyzer code.
+
+---
+
+## Enrichment
+
+Enrichment runs after the deep phase and before reporting. It is opt-in: build
+with `--features enrich` (release binaries do not enable it by default because
+it links a TLS HTTP client).
+
+```sh
+nosk scan 192.0.2.10 -p 22,80,443 --enrich shodan
+nosk scan 192.0.2.0/24 -p top:100 --enrich shodan --enrich osv --enrich-rate 2
+```
+
+| Provider | Input | Adds | Key |
+| --- | --- | --- | --- |
+| `shodan` | target IPv4 | passive port observations, hostnames, CPE/vuln findings (InternetDB, keyless) | none |
+| `osv` | service CPE + version | CVE findings (`kind: "vuln"`) | none |
+| `vulners` | service CPE + version | CVE findings | `NOSK_VULNERS_API_KEY` |
+
+- Requests are rate-limited to `--enrich-rate` (default 1.0 req/s) and bounded by
+  a 10 s timeout; individual provider failures are logged and never abort the
+  report.
+- Enriched fields are attributable (`PassiveObservation.source`,
+  `ScriptFinding.name`) and **never overwrite** active ports, services or OS
+  matches. Passive observations live in `HostResult.passive`.
+- Reverse-DNS enrichment fills `hostname` only when discovery did not already
+  provide one.
+
+---
+
 ## Output formats
 
 | Sink | Flag | Description |
@@ -357,6 +437,11 @@ Host is UP (3 open ports)
 | CSV | `-o csv` | Fixed columns: ip, hostname, port, proto, state, service, product, version, rtt, mac, os |
 | SARIF | `-o sarif` / `-oS` | CI-security integration |
 | Grepable | `-o grep` / `-oG` | One-line-per-host Nmap-style output |
+
+Sinks stream incrementally by default: each host record is written and flushed
+as soon as it is available. Pass `--buffer` when a consumer needs a complete
+document before reading. The XML sink is validated against the bundled Nmap DTD
+in the test suite (`tests/fixtures/nmap.dtd`).
 
 Reports show **only open ports by default**; pass `--show-all-ports` to keep
 closed and filtered states. `--explain` adds provenance and response evidence,
@@ -489,7 +574,7 @@ cargo check --workspace --all-targets --target aarch64-unknown-linux-gnu
 Releases are tag-driven by
 [`.github/workflows/release.yml`](.github/workflows/release.yml):
 
-1. Push a tag matching `v*` (for example `git tag v0.2.0 && git push origin v0.2.0`).
+1. Push a tag matching `v*` (for example `git tag v0.3.0 && git push origin v0.3.0`).
 2. CI builds release binaries for **macOS arm64**, **macOS x86_64**, **Linux
    x86_64**, and **Linux arm64** (`gcc-aarch64-linux-gnu` cross-compile).
 3. Each job packages a tarball, a standalone binary, and a SHA-256 checksum.
@@ -515,13 +600,14 @@ gap analysis lives in [docs/roadmap.md](docs/roadmap.md). The main items:
   per-host promotion events, deep-phase gating). Remaining debt: the deep phase
   still uses async OS sockets rather than a `StatefulStore`-backed packet path,
   and `ScanPhase::Deep` is reserved but not emitted yet.
-- **OS fingerprinting**: the matcher works; the specification's 16-probe
-  OS suite is not implemented, and the starter `os.nosk` has 5 signatures.
 - **AF_XDP and passive pcap**: declared feature flags, no backends compiled.
 - **WASM runtime and ONNX policy**: ABI/heuristic seams exist; no `wasmtime` or
   `ort` runtime is linked.
-- **Technique coverage**: SCTP, IP-protocol, and idle scanning return explicit
-  "unavailable" errors.
+- **Raw UDP scanning** (distinct from async UDP) is not implemented; all other
+  technique variants work on the raw backend (idle needs a predictable zombie).
+- **Enrichment**: implemented behind the opt-in `enrich` feature; Vulners needs
+  `NOSK_VULNERS_API_KEY`. A signed vulnerability pack (`vuln.nosk`) is not part of
+  this release — providers query live APIs.
 - **Layer-2 as a scan transport**: `L2Transport` powers ARP discovery; the engine
   does not yet select it for port scanning.
 - **Performance targets** from the specification (1M pps AF_XDP, 100k pps raw)

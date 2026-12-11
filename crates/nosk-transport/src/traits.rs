@@ -156,6 +156,12 @@ pub struct OutboundPacket {
     pub tcp_seq: Option<u32>,
     /// Explicit TCP acknowledgment number.
     pub tcp_ack: Option<u32>,
+    /// Explicit TCP receive window.
+    pub tcp_window: Option<u16>,
+    /// Raw TCP option bytes, already padded to a 4-byte boundary.
+    pub tcp_options: Vec<u8>,
+    /// Set the IPv4 don't-fragment bit.
+    pub df: Option<bool>,
     /// Explicit IP identification value.
     pub ip_id: Option<u16>,
     /// Override for the source port selected by the backend.
@@ -181,6 +187,9 @@ impl OutboundPacket {
             tcp_flags: TcpFlags::default(),
             tcp_seq: None,
             tcp_ack: None,
+            tcp_window: None,
+            tcp_options: Vec::new(),
+            df: None,
             ip_id: None,
             src_port_override: None,
             ttl_override: None,

@@ -808,6 +808,11 @@ pub struct OutputConfig {
     pub file: Option<PathBuf>,
     /// Disable ANSI colour.
     pub no_color: bool,
+    /// Buffer the whole report before writing instead of streaming per host.
+    ///
+    /// Streaming (the default) flushes each host record as soon as it is ready;
+    /// buffered mode is for consumers that require a complete document.
+    pub buffer: bool,
 }
 
 impl Default for OutputConfig {
@@ -816,6 +821,7 @@ impl Default for OutputConfig {
             sinks: vec![OutputSink::Normal],
             file: None,
             no_color: false,
+            buffer: false,
         }
     }
 }
@@ -870,7 +876,9 @@ impl ScanConfig {
         if self.targets.is_empty() {
             return Err(Error::Config("at least one target is required".into()));
         }
-        if self.ports.is_empty() {
+        if self.ports.is_empty() && !self.techniques.contains(&ScanTechnique::IpProto) {
+            // `-s ip-proto` derives its protocol list from the port spec, so an
+            // empty spec is valid there and selects the default protocol set.
             return Err(Error::Config(
                 "at least one port is required (use -p or --top)".into(),
             ));
@@ -1033,6 +1041,26 @@ mod tests {
     #[test]
     fn validate_rejects_empty_config() {
         assert!(ScanConfig::default().validate().is_err());
+    }
+
+    #[test]
+    fn ip_proto_scan_allows_an_empty_port_spec() {
+        let config = ScanConfig {
+            targets: vec!["192.0.2.1".parse().expect("target")],
+            techniques: vec![ScanTechnique::IpProto],
+            ..ScanConfig::default()
+        };
+        assert!(
+            config.validate().is_ok(),
+            "an IP-protocol scan falls back to the default protocol set"
+        );
+
+        // Without `-s ip-proto` an empty port specification stays an error.
+        let config = ScanConfig {
+            targets: vec!["192.0.2.1".parse().expect("target")],
+            ..ScanConfig::default()
+        };
+        assert!(config.validate().is_err());
     }
 
     #[test]

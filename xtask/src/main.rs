@@ -1052,56 +1052,1002 @@ fn service_pack_with(probes: Vec<ServiceProbe>, matches: Vec<ServiceMatch>) -> S
     }
 }
 
-fn os_pack() -> OsPack {
-    OsPack {
-        signatures: vec![
-            OsSignature {
-                name: "Linux 5.x-6.x".into(),
-                accuracy: 92,
-                tests: vec![
-                    ("TTL".into(), "^6[0-4]$".into()),
-                    ("WINDOW".into(), "^(64240|64860|65535)$".into()),
-                ],
-                cpe: vec!["cpe:/o:linux:linux_kernel:6".into()],
-            },
-            OsSignature {
-                name: "Linux 4.x".into(),
-                accuracy: 88,
-                tests: vec![
-                    ("TTL".into(), "^6[0-4]$".into()),
-                    ("WINDOW".into(), "^(29200|5840)$".into()),
-                ],
-                cpe: vec!["cpe:/o:linux:linux_kernel:4".into()],
-            },
-            OsSignature {
-                name: "Windows 10/11".into(),
-                accuracy: 90,
-                tests: vec![
-                    ("TTL".into(), "^12[0-8]$".into()),
-                    ("WINDOW".into(), "^(64240|65535|8192)$".into()),
-                ],
-                cpe: vec!["cpe:/o:microsoft:windows:10".into()],
-            },
-            OsSignature {
-                name: "FreeBSD 13+".into(),
-                accuracy: 85,
-                tests: vec![
-                    ("TTL".into(), "^6[0-4]$".into()),
-                    ("WINDOW".into(), "^65535$".into()),
-                ],
-                cpe: vec!["cpe:/o:freebsd:freebsd:13".into()],
-            },
-            OsSignature {
-                name: "macOS 13+".into(),
-                accuracy: 80,
-                tests: vec![
-                    ("TTL".into(), "^6[0-4]$".into()),
-                    ("WINDOW".into(), "^(65535|65536)$".into()),
-                ],
-                cpe: vec!["cpe:/o:apple:macos:13".into()],
-            },
-        ],
+/// Build one OS signature from a test list and a CPE list.
+fn os_signature(name: &str, accuracy: u8, tests: &[(&str, &str)], cpe: &[&str]) -> OsSignature {
+    OsSignature {
+        name: name.into(),
+        accuracy,
+        tests: tests
+            .iter()
+            .map(|(test, pattern)| ((*test).to_string(), (*pattern).to_string()))
+            .collect(),
+        cpe: cpe.iter().map(|value| (*value).to_string()).collect(),
     }
+}
+
+/// The shipped OS signature corpus.
+///
+/// This is pack data, not analyzer code: the binary only ever loads the signed
+/// `packs/os.nosk`. Signatures are written against the observation names
+/// produced by the OS probe suite (`TTL`, `WINDOW`, `DF`, `IPID`, `MSS`,
+/// `OPT`, `TS`, `TSVAL`, `FLAGS`, `SEQ`, `ACK`, `ICMP`, `RESP`) and are ordered
+/// roughly from specific (high accuracy) to generic (low accuracy); the matcher
+/// always prefers the highest accuracy, so order is documentation only.
+///
+/// Coverage spans Linux kernel eras and distributions, Windows client and
+/// server releases, the BSDs, macOS/iOS, Solaris/illumos and other Unix
+/// systems, Android, and embedded/network appliances.
+// The corpus is assembled group by group so each platform family reads as its
+// own block; a single vec![] literal would be unreviewable.
+#[allow(clippy::vec_init_then_push)]
+fn os_pack() -> OsPack {
+    let mut signatures = Vec::new();
+
+    // Linux kernel eras.
+    signatures.push(os_signature(
+        "Linux 6.7-6.9 (kernel)",
+        95,
+        &[
+            ("TTL", r"^64$"),
+            ("WINDOW", r"^64240$"),
+            ("DF", r"^1$"),
+            ("MSS", r"^1460$"),
+            ("OPT", r"^MSTNW$"),
+            ("TS", r"^1$"),
+        ],
+        &["cpe:/o:linux:linux_kernel:6.7"],
+    ));
+    signatures.push(os_signature(
+        "Linux 6.1-6.6 (kernel)",
+        94,
+        &[
+            ("TTL", r"^64$"),
+            ("WINDOW", r"^(64240|64860|65160)$"),
+            ("DF", r"^1$"),
+            ("MSS", r"^1460$"),
+            ("OPT", r"^MSTNW$"),
+            ("TS", r"^1$"),
+        ],
+        &["cpe:/o:linux:linux_kernel:6.1"],
+    ));
+    signatures.push(os_signature(
+        "Linux 5.15-5.19 (kernel)",
+        93,
+        &[
+            ("TTL", r"^64$"),
+            ("WINDOW", r"^(64240|64860)$"),
+            ("DF", r"^1$"),
+            ("OPT", r"^MSTNW$"),
+            ("TS", r"^1$"),
+        ],
+        &["cpe:/o:linux:linux_kernel:5.15"],
+    ));
+    signatures.push(os_signature(
+        "Linux 5.4-5.10 (kernel)",
+        92,
+        &[
+            ("TTL", r"^64$"),
+            ("WINDOW", r"^64240$"),
+            ("DF", r"^1$"),
+            ("OPT", r"^MSTNW$"),
+        ],
+        &["cpe:/o:linux:linux_kernel:5.4"],
+    ));
+    signatures.push(os_signature(
+        "Linux 4.15-4.19 (kernel)",
+        90,
+        &[
+            ("TTL", r"^64$"),
+            ("WINDOW", r"^(29200|5840)$"),
+            ("DF", r"^1$"),
+            ("OPT", r"^MSTNW$"),
+        ],
+        &["cpe:/o:linux:linux_kernel:4.15"],
+    ));
+    signatures.push(os_signature(
+        "Linux 4.4-4.14 (kernel)",
+        89,
+        &[
+            ("TTL", r"^64$"),
+            ("WINDOW", r"^29200$"),
+            ("DF", r"^1$"),
+            ("MSS", r"^1460$"),
+            ("OPT", r"^MSTNW$"),
+        ],
+        &["cpe:/o:linux:linux_kernel:4.4"],
+    ));
+    signatures.push(os_signature(
+        "Linux 3.10-3.16 (kernel)",
+        86,
+        &[
+            ("TTL", r"^64$"),
+            ("WINDOW", r"^(14600|29200)$"),
+            ("DF", r"^1$"),
+            ("MSS", r"^1460$"),
+        ],
+        &["cpe:/o:linux:linux_kernel:3.10"],
+    ));
+    signatures.push(os_signature(
+        "Linux 3.2 (kernel)",
+        84,
+        &[
+            ("TTL", r"^64$"),
+            ("WINDOW", r"^(5840|5792)$"),
+            ("DF", r"^1$"),
+            ("OPT", r"^MSTNW$"),
+        ],
+        &["cpe:/o:linux:linux_kernel:3.2"],
+    ));
+    signatures.push(os_signature(
+        "Linux 2.6 (kernel)",
+        82,
+        &[
+            ("TTL", r"^64$"),
+            ("WINDOW", r"^5840$"),
+            ("DF", r"^1$"),
+            ("OPT", r"^MSTNW$"),
+            ("TS", r"^1$"),
+        ],
+        &["cpe:/o:linux:linux_kernel:2.6"],
+    ));
+    signatures.push(os_signature(
+        "Linux 2.4 (kernel)",
+        76,
+        &[
+            ("TTL", r"^64$"),
+            ("WINDOW", r"^(5792|5840)$"),
+            ("OPT", r"^M$"),
+            ("TS", r"^0$"),
+        ],
+        &["cpe:/o:linux:linux_kernel:2.4"],
+    ));
+
+    // Linux distributions.
+    signatures.push(os_signature(
+        "Ubuntu 24.04 LTS",
+        93,
+        &[
+            ("TTL", r"^64$"),
+            ("WINDOW", r"^64860$"),
+            ("DF", r"^1$"),
+            ("MSS", r"^1460$"),
+            ("OPT", r"^MSTNW$"),
+            ("TS", r"^1$"),
+        ],
+        &["cpe:/o:canonical:ubuntu_linux:24.04"],
+    ));
+    signatures.push(os_signature(
+        "Ubuntu 22.04 LTS",
+        92,
+        &[
+            ("TTL", r"^64$"),
+            ("WINDOW", r"^64240$"),
+            ("DF", r"^1$"),
+            ("OPT", r"^MSTNW$"),
+            ("TS", r"^1$"),
+        ],
+        &["cpe:/o:canonical:ubuntu_linux:22.04"],
+    ));
+    signatures.push(os_signature(
+        "Ubuntu 20.04 LTS",
+        91,
+        &[
+            ("TTL", r"^64$"),
+            ("WINDOW", r"^64240$"),
+            ("DF", r"^1$"),
+            ("OPT", r"^MSTNW$"),
+        ],
+        &["cpe:/o:canonical:ubuntu_linux:20.04"],
+    ));
+    signatures.push(os_signature(
+        "Debian 12 (bookworm)",
+        92,
+        &[
+            ("TTL", r"^64$"),
+            ("WINDOW", r"^64860$"),
+            ("DF", r"^1$"),
+            ("OPT", r"^MSTNW$"),
+        ],
+        &["cpe:/o:debian:debian_linux:12"],
+    ));
+    signatures.push(os_signature(
+        "Debian 11 (bullseye)",
+        91,
+        &[
+            ("TTL", r"^64$"),
+            ("WINDOW", r"^64240$"),
+            ("DF", r"^1$"),
+            ("MSS", r"^1460$"),
+            ("OPT", r"^MSTNW$"),
+        ],
+        &["cpe:/o:debian:debian_linux:11"],
+    ));
+    signatures.push(os_signature(
+        "Debian 10 (buster)",
+        89,
+        &[
+            ("TTL", r"^64$"),
+            ("WINDOW", r"^29200$"),
+            ("DF", r"^1$"),
+            ("OPT", r"^MSTNW$"),
+        ],
+        &["cpe:/o:debian:debian_linux:10"],
+    ));
+    signatures.push(os_signature(
+        "RHEL 9 / Rocky Linux 9",
+        92,
+        &[
+            ("TTL", r"^64$"),
+            ("WINDOW", r"^64240$"),
+            ("DF", r"^1$"),
+            ("OPT", r"^MSTNW$"),
+            ("TS", r"^1$"),
+        ],
+        &["cpe:/o:redhat:enterprise_linux:9"],
+    ));
+    signatures.push(os_signature(
+        "RHEL 8 / CentOS Stream 8",
+        90,
+        &[
+            ("TTL", r"^64$"),
+            ("WINDOW", r"^29200$"),
+            ("DF", r"^1$"),
+            ("OPT", r"^MSTNW$"),
+        ],
+        &["cpe:/o:redhat:enterprise_linux:8"],
+    ));
+    signatures.push(os_signature(
+        "RHEL 7 / CentOS 7",
+        88,
+        &[
+            ("TTL", r"^64$"),
+            ("WINDOW", r"^14600$"),
+            ("DF", r"^1$"),
+            ("MSS", r"^1460$"),
+            ("OPT", r"^MSTNW$"),
+        ],
+        &["cpe:/o:redhat:enterprise_linux:7"],
+    ));
+    signatures.push(os_signature(
+        "Fedora 38-40",
+        92,
+        &[
+            ("TTL", r"^64$"),
+            ("WINDOW", r"^64860$"),
+            ("DF", r"^1$"),
+            ("OPT", r"^MSTNW$"),
+        ],
+        &["cpe:/o:fedoraproject:fedora:40"],
+    ));
+    signatures.push(os_signature(
+        "Amazon Linux 2023",
+        90,
+        &[
+            ("TTL", r"^64$"),
+            ("WINDOW", r"^64240$"),
+            ("DF", r"^1$"),
+            ("OPT", r"^MSTNW$"),
+        ],
+        &["cpe:/o:amazon:amazon_linux:2023"],
+    ));
+    signatures.push(os_signature(
+        "Alpine Linux 3.18-3.20",
+        88,
+        &[
+            ("TTL", r"^64$"),
+            ("WINDOW", r"^64240$"),
+            ("DF", r"^1$"),
+            ("MSS", r"^1460$"),
+            ("OPT", r"^MSTNW$"),
+        ],
+        &["cpe:/o:alpinelinux:alpine_linux:3.20"],
+    ));
+    signatures.push(os_signature(
+        "SUSE Linux Enterprise 15",
+        89,
+        &[
+            ("TTL", r"^64$"),
+            ("WINDOW", r"^64240$"),
+            ("DF", r"^1$"),
+            ("OPT", r"^MSTNW$"),
+        ],
+        &["cpe:/o:suse:suse_linux_enterprise_server:15"],
+    ));
+
+    // Android (Linux-based, but distinct window/ID behaviour).
+    signatures.push(os_signature(
+        "Android 13-14 (Linux 5.15)",
+        86,
+        &[
+            ("TTL", r"^64$"),
+            ("WINDOW", r"^65535$"),
+            ("DF", r"^1$"),
+            ("MSS", r"^1460$"),
+            ("OPT", r"^MSTNW$"),
+            ("TS", r"^1$"),
+        ],
+        &["cpe:/o:google:android:14"],
+    ));
+    signatures.push(os_signature(
+        "Android 11-12 (Linux 5.4)",
+        85,
+        &[
+            ("TTL", r"^64$"),
+            ("WINDOW", r"^65535$"),
+            ("DF", r"^1$"),
+            ("MSS", r"^1460$"),
+            ("OPT", r"^MSTNW$"),
+        ],
+        &["cpe:/o:google:android:12"],
+    ));
+    signatures.push(os_signature(
+        "Android 9-10 (Linux 4.9)",
+        84,
+        &[
+            ("TTL", r"^64$"),
+            ("WINDOW", r"^65535$"),
+            ("DF", r"^1$"),
+            ("MSS", r"^1460$"),
+            ("IPID", r"^0$"),
+        ],
+        &["cpe:/o:google:android:10"],
+    ));
+
+    // Windows clients.
+    signatures.push(os_signature(
+        "Windows 11 23H2",
+        96,
+        &[
+            ("TTL", r"^128$"),
+            ("WINDOW", r"^65535$"),
+            ("DF", r"^1$"),
+            ("MSS", r"^1460$"),
+            ("OPT", r"^MNWNNS$"),
+            ("TS", r"^0$"),
+        ],
+        &["cpe:/o:microsoft:windows_11:23h2"],
+    ));
+    signatures.push(os_signature(
+        "Windows 11 22H2",
+        95,
+        &[
+            ("TTL", r"^128$"),
+            ("WINDOW", r"^65535$"),
+            ("DF", r"^1$"),
+            ("MSS", r"^1460$"),
+            ("OPT", r"^MNWNNS$"),
+        ],
+        &["cpe:/o:microsoft:windows_11:22h2"],
+    ));
+    signatures.push(os_signature(
+        "Windows 10 21H2-22H2",
+        94,
+        &[
+            ("TTL", r"^128$"),
+            ("WINDOW", r"^64240$"),
+            ("DF", r"^1$"),
+            ("MSS", r"^1460$"),
+            ("OPT", r"^MNWNNS$"),
+            ("TS", r"^0$"),
+        ],
+        &["cpe:/o:microsoft:windows_10:22h2"],
+    ));
+    signatures.push(os_signature(
+        "Windows 10 1909-20H2",
+        92,
+        &[
+            ("TTL", r"^128$"),
+            ("WINDOW", r"^8192$"),
+            ("DF", r"^1$"),
+            ("MSS", r"^1460$"),
+            ("OPT", r"^MNWNNS$"),
+        ],
+        &["cpe:/o:microsoft:windows_10:20h2"],
+    ));
+    signatures.push(os_signature(
+        "Windows 8.1",
+        90,
+        &[
+            ("TTL", r"^128$"),
+            ("WINDOW", r"^8192$"),
+            ("DF", r"^1$"),
+            ("MSS", r"^1460$"),
+            ("OPT", r"^MNWNNS$"),
+        ],
+        &["cpe:/o:microsoft:windows_8.1"],
+    ));
+    signatures.push(os_signature(
+        "Windows 7 SP1",
+        90,
+        &[
+            ("TTL", r"^128$"),
+            ("WINDOW", r"^16384$"),
+            ("DF", r"^1$"),
+            ("MSS", r"^1460$"),
+            ("OPT", r"^MNWNNS$"),
+            ("TS", r"^0$"),
+        ],
+        &["cpe:/o:microsoft:windows_7:sp1"],
+    ));
+    signatures.push(os_signature(
+        "Windows 7 (RTM)",
+        87,
+        &[
+            ("TTL", r"^128$"),
+            ("WINDOW", r"^8192$"),
+            ("DF", r"^1$"),
+            ("OPT", r"^MNWNNS$"),
+        ],
+        &["cpe:/o:microsoft:windows_7"],
+    ));
+    signatures.push(os_signature(
+        "Windows XP SP3",
+        79,
+        &[
+            ("TTL", r"^128$"),
+            ("WINDOW", r"^65535$"),
+            ("DF", r"^1$"),
+            ("OPT", r"^MNWNN$"),
+        ],
+        &["cpe:/o:microsoft:windows_xp:sp3"],
+    ));
+    signatures.push(os_signature(
+        "Windows 2000",
+        72,
+        &[
+            ("TTL", r"^128$"),
+            ("WINDOW", r"^16384$"),
+            ("DF", r"^1$"),
+            ("OPT", r"^MN$"),
+        ],
+        &["cpe:/o:microsoft:windows_2000"],
+    ));
+
+    // Windows servers.
+    signatures.push(os_signature(
+        "Windows Server 2022",
+        95,
+        &[
+            ("TTL", r"^128$"),
+            ("WINDOW", r"^65535$"),
+            ("DF", r"^1$"),
+            ("MSS", r"^1460$"),
+            ("OPT", r"^MNWNNS$"),
+        ],
+        &["cpe:/o:microsoft:windows_server:2022"],
+    ));
+    signatures.push(os_signature(
+        "Windows Server 2019",
+        94,
+        &[
+            ("TTL", r"^128$"),
+            ("WINDOW", r"^64240$"),
+            ("DF", r"^1$"),
+            ("MSS", r"^1460$"),
+            ("OPT", r"^MNWNNS$"),
+        ],
+        &["cpe:/o:microsoft:windows_server:2019"],
+    ));
+    signatures.push(os_signature(
+        "Windows Server 2016",
+        92,
+        &[
+            ("TTL", r"^128$"),
+            ("WINDOW", r"^8192$"),
+            ("DF", r"^1$"),
+            ("OPT", r"^MNWNNS$"),
+        ],
+        &["cpe:/o:microsoft:windows_server:2016"],
+    ));
+    signatures.push(os_signature(
+        "Windows Server 2012 R2",
+        90,
+        &[
+            ("TTL", r"^128$"),
+            ("WINDOW", r"^8192$"),
+            ("DF", r"^1$"),
+            ("OPT", r"^MNWNNS$"),
+            ("TS", r"^0$"),
+        ],
+        &["cpe:/o:microsoft:windows_server:2012r2"],
+    ));
+    signatures.push(os_signature(
+        "Windows Server 2008 R2",
+        87,
+        &[
+            ("TTL", r"^128$"),
+            ("WINDOW", r"^8192$"),
+            ("DF", r"^1$"),
+            ("OPT", r"^MNWNNS$"),
+        ],
+        &["cpe:/o:microsoft:windows_server:2008r2"],
+    ));
+
+    // BSD family.
+    signatures.push(os_signature(
+        "FreeBSD 14.x",
+        89,
+        &[
+            ("TTL", r"^64$"),
+            ("WINDOW", r"^65535$"),
+            ("DF", r"^1$"),
+            ("MSS", r"^1460$"),
+            ("OPT", r"^MSTNW$"),
+            ("TS", r"^1$"),
+        ],
+        &["cpe:/o:freebsd:freebsd:14"],
+    ));
+    signatures.push(os_signature(
+        "FreeBSD 13.x",
+        88,
+        &[
+            ("TTL", r"^64$"),
+            ("WINDOW", r"^65535$"),
+            ("DF", r"^1$"),
+            ("MSS", r"^1460$"),
+            ("OPT", r"^MSTNW$"),
+        ],
+        &["cpe:/o:freebsd:freebsd:13"],
+    ));
+    signatures.push(os_signature(
+        "FreeBSD 12.x",
+        86,
+        &[
+            ("TTL", r"^64$"),
+            ("WINDOW", r"^65535$"),
+            ("DF", r"^1$"),
+            ("OPT", r"^MSTNW$"),
+        ],
+        &["cpe:/o:freebsd:freebsd:12"],
+    ));
+    signatures.push(os_signature(
+        "FreeBSD 11.x",
+        84,
+        &[
+            ("TTL", r"^64$"),
+            ("WINDOW", r"^65535$"),
+            ("DF", r"^1$"),
+            ("MSS", r"^1460$"),
+            ("OPT", r"^MSTNW$"),
+        ],
+        &["cpe:/o:freebsd:freebsd:11"],
+    ));
+    signatures.push(os_signature(
+        "OpenBSD 7.x",
+        84,
+        &[
+            ("TTL", r"^64$"),
+            ("WINDOW", r"^16384$"),
+            ("DF", r"^1$"),
+            ("MSS", r"^1460$"),
+            ("OPT", r"^MSTNW$"),
+        ],
+        &["cpe:/o:openbsd:openbsd:7"],
+    ));
+    signatures.push(os_signature(
+        "OpenBSD 6.x",
+        82,
+        &[
+            ("TTL", r"^64$"),
+            ("WINDOW", r"^16384$"),
+            ("DF", r"^1$"),
+            ("OPT", r"^MSTNW$"),
+        ],
+        &["cpe:/o:openbsd:openbsd:6"],
+    ));
+    signatures.push(os_signature(
+        "NetBSD 10.x",
+        81,
+        &[
+            ("TTL", r"^64$"),
+            ("WINDOW", r"^32768$"),
+            ("DF", r"^1$"),
+            ("MSS", r"^1460$"),
+            ("OPT", r"^MSTNW$"),
+        ],
+        &["cpe:/o:netbsd:netbsd:10"],
+    ));
+    signatures.push(os_signature(
+        "NetBSD 9.x",
+        80,
+        &[
+            ("TTL", r"^64$"),
+            ("WINDOW", r"^32768$"),
+            ("DF", r"^1$"),
+            ("OPT", r"^MSTNW$"),
+        ],
+        &["cpe:/o:netbsd:netbsd:9"],
+    ));
+    signatures.push(os_signature(
+        "DragonFly BSD 6.x",
+        74,
+        &[
+            ("TTL", r"^64$"),
+            ("WINDOW", r"^65535$"),
+            ("DF", r"^1$"),
+            ("MSS", r"^1460$"),
+            ("OPT", r"^MSTNW$"),
+        ],
+        &["cpe:/o:dragonflybsd:dragonfly:6"],
+    ));
+
+    // macOS and iOS.
+    signatures.push(os_signature(
+        "macOS 14 Sonoma",
+        89,
+        &[
+            ("TTL", r"^64$"),
+            ("WINDOW", r"^65535$"),
+            ("DF", r"^1$"),
+            ("MSS", r"^1460$"),
+            ("OPT", r"^MSTNW$"),
+            ("TS", r"^1$"),
+        ],
+        &["cpe:/o:apple:macos:14"],
+    ));
+    signatures.push(os_signature(
+        "macOS 13 Ventura",
+        88,
+        &[
+            ("TTL", r"^64$"),
+            ("WINDOW", r"^65535$"),
+            ("DF", r"^1$"),
+            ("MSS", r"^1460$"),
+            ("OPT", r"^MSTNW$"),
+        ],
+        &["cpe:/o:apple:macos:13"],
+    ));
+    signatures.push(os_signature(
+        "macOS 12 Monterey",
+        87,
+        &[
+            ("TTL", r"^64$"),
+            ("WINDOW", r"^65535$"),
+            ("DF", r"^1$"),
+            ("OPT", r"^MSTNW$"),
+        ],
+        &["cpe:/o:apple:macos:12"],
+    ));
+    signatures.push(os_signature(
+        "macOS 11 Big Sur",
+        85,
+        &[
+            ("TTL", r"^64$"),
+            ("WINDOW", r"^65535$"),
+            ("DF", r"^1$"),
+            ("MSS", r"^1460$"),
+            ("OPT", r"^MSTNW$"),
+        ],
+        &["cpe:/o:apple:macos:11"],
+    ));
+    signatures.push(os_signature(
+        "macOS 10.15 Catalina",
+        84,
+        &[
+            ("TTL", r"^64$"),
+            ("WINDOW", r"^65535$"),
+            ("DF", r"^1$"),
+            ("OPT", r"^MSTNW$"),
+            ("TS", r"^1$"),
+        ],
+        &["cpe:/o:apple:macos:10.15"],
+    ));
+    signatures.push(os_signature(
+        "iOS 17 (Darwin 23)",
+        82,
+        &[
+            ("TTL", r"^64$"),
+            ("WINDOW", r"^65535$"),
+            ("DF", r"^1$"),
+            ("OPT", r"^MSTNW$"),
+            ("TS", r"^1$"),
+        ],
+        &["cpe:/o:apple:iphone_os:17"],
+    ));
+    signatures.push(os_signature(
+        "iOS 16 (Darwin 22)",
+        81,
+        &[
+            ("TTL", r"^64$"),
+            ("WINDOW", r"^65535$"),
+            ("DF", r"^1$"),
+            ("OPT", r"^MSTNW$"),
+        ],
+        &["cpe:/o:apple:iphone_os:16"],
+    ));
+
+    // Solaris, illumos, AIX, and HP-UX.
+    signatures.push(os_signature(
+        "Solaris 11.4",
+        82,
+        &[
+            ("TTL", r"^255$"),
+            ("WINDOW", r"^49640$"),
+            ("DF", r"^1$"),
+            ("MSS", r"^1460$"),
+            ("OPT", r"^MN$"),
+        ],
+        &["cpe:/o:oracle:solaris:11.4"],
+    ));
+    signatures.push(os_signature(
+        "Solaris 10",
+        80,
+        &[
+            ("TTL", r"^255$"),
+            ("WINDOW", r"^49640$"),
+            ("DF", r"^1$"),
+            ("OPT", r"^MN$"),
+        ],
+        &["cpe:/o:oracle:solaris:10"],
+    ));
+    signatures.push(os_signature(
+        "illumos (OpenIndiana)",
+        78,
+        &[
+            ("TTL", r"^255$"),
+            ("WINDOW", r"^49640$"),
+            ("DF", r"^1$"),
+            ("MSS", r"^1460$"),
+            ("OPT", r"^M$"),
+        ],
+        &["cpe:/o:illumos:illumos"],
+    ));
+    signatures.push(os_signature(
+        "AIX 7.x",
+        74,
+        &[
+            ("TTL", r"^60$"),
+            ("WINDOW", r"^16384$"),
+            ("DF", r"^0$"),
+            ("MSS", r"^536$"),
+            ("OPT", r"^M$"),
+        ],
+        &["cpe:/o:ibm:aix:7"],
+    ));
+    signatures.push(os_signature(
+        "HP-UX 11i",
+        72,
+        &[
+            ("TTL", r"^255$"),
+            ("WINDOW", r"^32768$"),
+            ("DF", r"^0$"),
+            ("OPT", r"^M$"),
+        ],
+        &["cpe:/o:hp:hp-ux:11"],
+    ));
+
+    // Embedded and network appliances.
+    signatures.push(os_signature(
+        "Cisco IOS 15.x",
+        84,
+        &[
+            ("TTL", r"^255$"),
+            ("WINDOW", r"^4128$"),
+            ("DF", r"^0$"),
+            ("MSS", r"^536$"),
+        ],
+        &["cpe:/o:cisco:ios:15"],
+    ));
+    signatures.push(os_signature(
+        "Cisco IOS XE 17.x",
+        82,
+        &[
+            ("TTL", r"^255$"),
+            ("WINDOW", r"^4128$"),
+            ("DF", r"^0$"),
+            ("OPT", r"^M$"),
+        ],
+        &["cpe:/o:cisco:ios_xe:17"],
+    ));
+    signatures.push(os_signature(
+        "Cisco NX-OS 9.x",
+        80,
+        &[
+            ("TTL", r"^255$"),
+            ("WINDOW", r"^8192$"),
+            ("DF", r"^0$"),
+            ("MSS", r"^536$"),
+        ],
+        &["cpe:/o:cisco:nx-os:9"],
+    ));
+    signatures.push(os_signature(
+        "Juniper Junos 21+",
+        78,
+        &[
+            ("TTL", r"^64$"),
+            ("WINDOW", r"^16384$"),
+            ("DF", r"^0$"),
+            ("MSS", r"^536$"),
+        ],
+        &["cpe:/o:juniper:junos:21"],
+    ));
+    signatures.push(os_signature(
+        "Huawei VRP",
+        76,
+        &[
+            ("TTL", r"^255$"),
+            ("WINDOW", r"^8192$"),
+            ("DF", r"^0$"),
+            ("MSS", r"^536$"),
+        ],
+        &["cpe:/o:huawei:versatile_routing_platform"],
+    ));
+    signatures.push(os_signature(
+        "MikroTik RouterOS 7",
+        72,
+        &[
+            ("TTL", r"^64$"),
+            ("WINDOW", r"^65535$"),
+            ("DF", r"^0$"),
+            ("MSS", r"^1460$"),
+        ],
+        &["cpe:/o:mikrotik:routeros:7"],
+    ));
+    signatures.push(os_signature(
+        "Fortinet FortiOS 7",
+        74,
+        &[
+            ("TTL", r"^64$"),
+            ("WINDOW", r"^16384$"),
+            ("DF", r"^0$"),
+            ("MSS", r"^1460$"),
+        ],
+        &["cpe:/o:fortinet:fortios:7"],
+    ));
+    signatures.push(os_signature(
+        "Palo Alto PAN-OS 11",
+        75,
+        &[
+            ("TTL", r"^64$"),
+            ("WINDOW", r"^16384$"),
+            ("DF", r"^0$"),
+            ("OPT", r"^M$"),
+        ],
+        &["cpe:/o:paloaltonetworks:pan-os:11"],
+    ));
+    signatures.push(os_signature(
+        "HP JetDirect printer",
+        70,
+        &[
+            ("RESP", r"^TCP$"),
+            ("TTL", r"^64$"),
+            ("WINDOW", r"^8192$"),
+            ("DF", r"^0$"),
+            ("OPT", r"^M$"),
+        ],
+        &["cpe:/h:hp:jetdirect"],
+    ));
+    signatures.push(os_signature(
+        "Lexmark printer",
+        68,
+        &[
+            ("TTL", r"^64$"),
+            ("WINDOW", r"^8192$"),
+            ("DF", r"^0$"),
+            ("MSS", r"^1460$"),
+        ],
+        &["cpe:/h:lexmark:printer"],
+    ));
+    signatures.push(os_signature(
+        "Axis IP camera",
+        66,
+        &[
+            ("TTL", r"^64$"),
+            ("WINDOW", r"^8192$"),
+            ("DF", r"^0$"),
+            ("OPT", r"^M$"),
+        ],
+        &["cpe:/h:axis:network_camera"],
+    ));
+    signatures.push(os_signature(
+        "Siemens SIMATIC S7",
+        70,
+        &[
+            ("TTL", r"^64$"),
+            ("WINDOW", r"^8192$"),
+            ("DF", r"^0$"),
+            ("MSS", r"^536$"),
+        ],
+        &["cpe:/h:siemens:simatic_s7"],
+    ));
+    signatures.push(os_signature(
+        "VMware ESXi 7-8",
+        78,
+        &[
+            ("TTL", r"^64$"),
+            ("WINDOW", r"^65535$"),
+            ("DF", r"^1$"),
+            ("OPT", r"^MSTNW$"),
+        ],
+        &["cpe:/o:vmware:esxi:8"],
+    ));
+    signatures.push(os_signature(
+        "Synology DSM 7",
+        74,
+        &[
+            ("TTL", r"^64$"),
+            ("WINDOW", r"^64240$"),
+            ("DF", r"^1$"),
+            ("OPT", r"^MSTNW$"),
+        ],
+        &["cpe:/o:synology:diskstation_manager:7"],
+    ));
+    signatures.push(os_signature(
+        "QNAP QTS 5",
+        73,
+        &[
+            ("TTL", r"^64$"),
+            ("WINDOW", r"^64240$"),
+            ("DF", r"^1$"),
+            ("MSS", r"^1460$"),
+            ("OPT", r"^MSTNW$"),
+        ],
+        &["cpe:/o:qnap:qts:5"],
+    ));
+    signatures.push(os_signature(
+        "Raspberry Pi OS (Linux 6.x)",
+        90,
+        &[
+            ("TTL", r"^64$"),
+            ("WINDOW", r"^64240$"),
+            ("DF", r"^1$"),
+            ("MSS", r"^1460$"),
+            ("OPT", r"^MSTNW$"),
+            ("TS", r"^1$"),
+        ],
+        &["cpe:/o:raspberry_pi:raspberry_pi_os"],
+    ));
+
+    // Coarse fallbacks. These use only TTL and window so that a scan that only
+    // managed to collect header data still gets a useful classification.
+    signatures.push(os_signature(
+        "Generic Linux",
+        65,
+        &[
+            ("TTL", r"^64$"),
+            ("WINDOW", r"^(64240|64860|65535|29200|5840)$"),
+        ],
+        &["cpe:/o:linux:linux_kernel"],
+    ));
+    signatures.push(os_signature(
+        "Generic Windows",
+        64,
+        &[
+            ("TTL", r"^12[0-8]$"),
+            ("WINDOW", r"^(64240|65535|8192|16384)$"),
+        ],
+        &["cpe:/o:microsoft:windows"],
+    ));
+    signatures.push(os_signature(
+        "Generic BSD",
+        62,
+        &[("TTL", r"^64$"), ("WINDOW", r"^(65535|16384|32768)$")],
+        &["cpe:/o:bsd:bsd"],
+    ));
+    signatures.push(os_signature(
+        "Generic macOS",
+        62,
+        &[("TTL", r"^64$"), ("WINDOW", r"^65535$")],
+        &["cpe:/o:apple:macos"],
+    ));
+    signatures.push(os_signature(
+        "Generic network appliance",
+        60,
+        &[("TTL", r"^255$"), ("WINDOW", r"^(4128|8192|16384)$")],
+        &["cpe:/h:network:appliance"],
+    ));
+    signatures.push(os_signature(
+        "Generic embedded device",
+        60,
+        &[("TTL", r"^64$"), ("WINDOW", r"^(8192|16384)$")],
+        &["cpe:/h:embedded:device"],
+    ));
+
+    debug_assert!(
+        signatures.len() >= 50,
+        "the shipped OS corpus must contain at least 50 signatures"
+    );
+    OsPack { signatures }
 }
 
 fn check() -> Result<(), String> {

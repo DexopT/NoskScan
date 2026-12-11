@@ -1,15 +1,33 @@
-//! OS fingerprint matching against a signed OS pack.
+//! OS fingerprint probing, observation extraction, and signature matching.
+//!
+//! The OS fingerprinting half of a scan is split into three cooperating
+//! modules:
+//!
+//! * [`probe_suite`] defines the canonical Nmap-style probe suite (exactly
+//!   [`probe_suite::PROBE_COUNT`] probes covering TSEQ, T1-T7, U1, and IE).
+//! * [`extract`] turns raw IPv4 responses into the `(test, value)` observation
+//!   pairs a signature is written against.
+//! * [`fingerprint`] sends the suite through a transport, collects responses
+//!   until a deadline, and matches them against a signed [`nosk_packs::OsPack`].
+//!
+//! [`match_os`] itself is pure and pack-driven: probe payloads and regexes are
+//! never compiled into the analyzer.
 
 use nosk_core::OsMatch;
 use nosk_packs::OsPack;
 use regex::Regex;
 use tracing::warn;
 
-/// Match extracted fingerprint tests against a signature corpus.
+pub mod extract;
+pub mod fingerprint;
+pub mod probe_suite;
+
+/// Match extracted fingerprint observations against a signature corpus.
 ///
 /// `observations` contains `(test, value)` pairs extracted from the OS probe
 /// suite. A signature matches when every one of its tests matches the
-/// corresponding observation. The highest-accuracy match wins.
+/// corresponding observation. The highest-accuracy match wins; ties keep the
+/// earlier signature in pack order.
 pub fn match_os(pack: &OsPack, observations: &[(String, String)]) -> Option<OsMatch> {
     let mut best: Option<OsMatch> = None;
     for signature in &pack.signatures {
@@ -100,5 +118,24 @@ mod tests {
     fn no_match_returns_none() {
         let observations = vec![("TTL".to_string(), "128".to_string())];
         assert!(match_os(&pack(), &observations).is_none());
+    }
+
+    #[test]
+    fn empty_observations_return_none() {
+        assert!(match_os(&pack(), &[]).is_none());
+    }
+
+    #[test]
+    fn malformed_regex_is_ignored() {
+        let broken = OsPack {
+            signatures: vec![OsSignature {
+                name: "Broken".into(),
+                accuracy: 99,
+                tests: vec![("TTL".into(), "([".into())],
+                cpe: vec!["cpe:/o:broken".into()],
+            }],
+        };
+        let observations = vec![("TTL".to_string(), "64".to_string())];
+        assert!(match_os(&broken, &observations).is_none());
     }
 }

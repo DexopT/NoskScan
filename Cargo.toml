@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/*", "xtask"]
 
 [workspace.package]
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 rust-version = "1.78"
 license = "Apache-2.0"
@@ -43,6 +43,11 @@ regex = "1"
 etherparse = "0.15"
 hex = "0.4"
 socket2 = "0.5"
+# HTTP client for opt-in enrichment providers. Pinned to the last release that
+# supports the workspace MSRV (1.78); ureq 3.6 requires Rust 1.85.
+ureq = { version = "=3.2.1", default-features = false, features = ["rustls"] }
+# PTR (reverse-DNS) lookups for the reverse-DNS enricher.
+dns-lookup = "4"
 
 [profile.release]
 lto = "thin"

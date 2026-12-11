@@ -8,7 +8,7 @@
 
 use std::collections::HashSet;
 use std::io::{BufRead, Write};
-use std::net::{IpAddr, Ipv6Addr};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -22,10 +22,10 @@ use nosk_common::{
 };
 use nosk_core::{HostResult, PortResult, ScanOutcome};
 use nosk_packs::{decode_container, OsPack, PackLoader, ServicePack};
-use nosk_probes::detect_services_where;
+use nosk_probes::{detect_services_where, fingerprint_host};
 use nosk_tga::{plugin_for, TgaSeed};
 use serde_json::json;
-use tracing::{info, warn};
+use tracing::{debug, info, warn};
 
 /// Top-level command line.
 #[derive(Debug, Parser)]
@@ -193,6 +193,18 @@ struct ScanArgs {
     /// Write report output to a file instead of standard output.
     #[arg(long = "output-file", value_name = "FILE")]
     output_file: Option<PathBuf>,
+    /// Buffer the whole report instead of streaming host records as they finish.
+    #[arg(long = "buffer")]
+    buffer: bool,
+    /// Enrich results after the deep phase: shodan, osv, vulners, or all (repeatable).
+    #[arg(long = "enrich", value_name = "PROVIDER")]
+    enrich: Vec<String>,
+    /// Enrichment request rate limit in requests per second (default 1.0).
+    #[arg(long = "enrich-rate", value_name = "RPS")]
+    enrich_rate: Option<f64>,
+    /// Zombie host for idle scanning (`-s idle`); must have a predictable IP-ID.
+    #[arg(long = "zombie", value_name = "IPV4")]
+    zombie: Option<Ipv4Addr>,
     /// Emit JSON-lines output.
     #[arg(long = "json")]
     json: bool,
@@ -721,6 +733,9 @@ fn build_config(context: &Context, args: &ScanArgs) -> Result<ScanConfig> {
     if let Some(file) = &args.output_file {
         config.output.file = Some(file.clone());
     }
+    if args.buffer {
+        config.output.buffer = true;
+    }
     if context.explain {
         config.explain = true;
     }
@@ -814,6 +829,52 @@ fn load_os_pack(context: &Context, directory: &Path) -> Result<Option<OsPack>> {
     }
 }
 
+/// Run the active Nmap-style probe suite against promoted IPv4 hosts.
+///
+/// Requires raw sockets (root or `CAP_NET_RAW`); the caller checks availability
+/// first and falls back to evidence-based matching otherwise.
+async fn active_os_fingerprints(
+    hosts: &mut [HostResult],
+    pack: &OsPack,
+    promoted: &HashSet<IpAddr>,
+    config: &ScanConfig,
+    timeout: Duration,
+) -> Result<usize> {
+    let all_interfaces = nosk_transport::interfaces()
+        .map_err(|err| anyhow!("interface enumeration failed: {err}"))?;
+    let interface = nosk_transport::select_interface(&all_interfaces, config.interface.as_deref())
+        .map_err(|err| anyhow!("interface selection failed: {err}"))?;
+    let mut matched = 0usize;
+    for host in hosts.iter_mut() {
+        if host.os.is_some() || !promoted.contains(&host.addr) || !host.addr.is_ipv4() {
+            continue;
+        }
+        match fingerprint_host(
+            &interface,
+            match host.addr {
+                std::net::IpAddr::V4(v4) => v4,
+                std::net::IpAddr::V6(_) => continue,
+            },
+            pack,
+            timeout,
+        )
+        .await
+        {
+            Ok(Some(os)) => {
+                debug!(host = %host.addr, os = %os.name, "active OS fingerprint matched");
+                host.os = Some(os);
+                matched += 1;
+            }
+            Ok(None) => {}
+            Err(err) => {
+                warn!(host = %host.addr, error = %err, "active OS fingerprint failed");
+                break;
+            }
+        }
+    }
+    Ok(matched)
+}
+
 fn apply_os_matches(hosts: &mut [HostResult], pack: &OsPack, promoted: &HashSet<IpAddr>) -> usize {
     let mut matched = 0usize;
     for host in hosts.iter_mut() {
@@ -844,6 +905,12 @@ fn apply_os_matches(hosts: &mut [HostResult], pack: &OsPack, promoted: &HashSet<
 }
 
 async fn run_scan(context: &Context, args: &ScanArgs) -> Result<()> {
+    if !args.enrich.is_empty() && !cfg!(feature = "enrich") {
+        bail!(
+            "--enrich requires the `enrich` feature, which is not compiled into this build; \
+             re-run `cargo build --features enrich`"
+        );
+    }
     let config = build_config(context, args)?;
     config.validate().map_err(|err| anyhow!(err.to_string()))?;
     if args.discovery_only {
@@ -862,9 +929,17 @@ async fn run_scan(context: &Context, args: &ScanArgs) -> Result<()> {
         .as_ref()
         .map(|pack| pack.top_ports(top_limit.unwrap_or(1000)))
         .unwrap_or_default();
-    let mut outcome = nosk_core::run_with_top_ports(&config, &top_ports)
-        .await
-        .map_err(|err| anyhow!(err.to_string()))?;
+    let wants_idle = config.techniques.contains(&ScanTechnique::Idle);
+    let mut outcome = match (args.zombie, wants_idle) {
+        (Some(zombie), true) => nosk_core::run_idle(&config, zombie, &top_ports).await,
+        (Some(_), false) => bail!("--zombie is only valid together with -s idle"),
+        (None, true) => bail!(
+            "-s idle requires --zombie <IPv4> (a host with a predictable IP-ID); \
+             use --zombie to supply one"
+        ),
+        (None, false) => nosk_core::run_with_top_ports(&config, &top_ports).await,
+    }
+    .map_err(|err| anyhow!(err.to_string()))?;
     outcome.meta.args = std::env::args().skip(1).collect::<Vec<_>>().join(" ");
 
     let promoted: HashSet<IpAddr> = outcome
@@ -898,22 +973,85 @@ async fn run_scan(context: &Context, args: &ScanArgs) -> Result<()> {
     }
     if deep_enabled && args.os_detect {
         if let Some(os_pack) = load_os_pack(context, &pack_dir)? {
-            let matched = apply_os_matches(&mut outcome.hosts, &os_pack, &promoted);
-            info!(matched, "OS fingerprint matching complete");
-            if matched == 0 {
+            let os_timeout = config
+                .timing
+                .max_rtt
+                .clamp(Duration::from_millis(500), Duration::from_secs(3));
+            let mut active = 0usize;
+            if nosk_core::raw_available() {
+                match active_os_fingerprints(
+                    &mut outcome.hosts,
+                    &os_pack,
+                    &promoted,
+                    &config,
+                    os_timeout,
+                )
+                .await
+                {
+                    Ok(count) => active = count,
+                    Err(err) => warn!(error = %err, "active OS fingerprinting unavailable"),
+                }
+            }
+            let fallback = apply_os_matches(&mut outcome.hosts, &os_pack, &promoted);
+            info!(active, fallback, "OS fingerprint matching complete");
+            if active + fallback == 0 && !promoted.is_empty() {
                 warn!(
-                    "no OS signatures matched; async connect scans do not expose TTL/window data, use the raw backend for SYN observations"
+                    "no OS signatures matched; privileged raw scans with open ports give the richest fingerprints"
                 );
             }
         } else {
             warn!("OS detection skipped: no OS pack loaded");
         }
     }
+    if !args.enrich.is_empty() {
+        apply_enrichment(&mut outcome.hosts, args)?;
+    }
     if !args.show_all_ports {
         retain_open_ports(&mut outcome.hosts);
     }
     emit_report(&config, &outcome, context.explain)?;
     Ok(())
+}
+
+/// Run the requested enrichment providers over the finished host results.
+#[cfg(feature = "enrich")]
+fn apply_enrichment(hosts: &mut [HostResult], args: &ScanArgs) -> Result<()> {
+    use nosk_enrich::{EnrichOptions, Provider};
+    let mut providers = Vec::new();
+    for name in &args.enrich {
+        if name.eq_ignore_ascii_case("all") {
+            providers.extend([Provider::Shodan, Provider::Osv, Provider::Vulners]);
+        } else {
+            let provider = Provider::from_name(name)
+                .ok_or_else(|| anyhow!("unknown enrichment provider '{name}'"))?;
+            providers.push(provider);
+        }
+    }
+    let options = EnrichOptions {
+        providers,
+        rate_limit: args.enrich_rate.unwrap_or(1.0),
+        timeout: Duration::from_secs(10),
+    };
+    let report = nosk_enrich::enrich_hosts(hosts, &options)
+        .map_err(|err| anyhow!("enrichment failed: {err}"))?;
+    info!(
+        requests = report.requests,
+        enriched_hosts = report.enriched_hosts,
+        errors = report.errors.len(),
+        "enrichment complete"
+    );
+    for error in &report.errors {
+        warn!(%error, "enrichment provider error");
+    }
+    Ok(())
+}
+
+#[cfg(not(feature = "enrich"))]
+fn apply_enrichment(_hosts: &mut [HostResult], _args: &ScanArgs) -> Result<()> {
+    bail!(
+        "enrichment requires the `enrich` feature, which is not compiled into this build; \
+         re-run `cargo build --features enrich`"
+    )
 }
 
 /// Remove closed and filtered port results from every host.
@@ -978,15 +1116,25 @@ fn emit_report(config: &ScanConfig, outcome: &ScanOutcome, explain: bool) -> Res
         Some(path) => {
             let mut file = std::fs::File::create(path)
                 .with_context(|| format!("cannot create {}", path.display()))?;
-            nosk_report::write_all(&report, &config.output.sinks, &mut file)
-                .map_err(|err| anyhow!(err.to_string()))?;
+            if config.output.buffer {
+                nosk_report::write_all(&report, &config.output.sinks, &mut file)
+                    .map_err(|err| anyhow!(err.to_string()))?;
+            } else {
+                nosk_report::write_streaming(&report, &config.output.sinks, &mut file)
+                    .map_err(|err| anyhow!(err.to_string()))?;
+            }
             file.flush()?;
             info!(path = %path.display(), "report written");
         }
         None => {
             let mut stdout = std::io::stdout().lock();
-            nosk_report::write_all(&report, &config.output.sinks, &mut stdout)
-                .map_err(|err| anyhow!(err.to_string()))?;
+            if config.output.buffer {
+                nosk_report::write_all(&report, &config.output.sinks, &mut stdout)
+                    .map_err(|err| anyhow!(err.to_string()))?;
+            } else {
+                nosk_report::write_streaming(&report, &config.output.sinks, &mut stdout)
+                    .map_err(|err| anyhow!(err.to_string()))?;
+            }
             stdout.flush()?;
         }
     }
@@ -1521,6 +1669,13 @@ mod tests {
             ("--ai-policy", "AI feature gate + config.ai (runtime 0.4.0)"),
             ("--output", "sink selection"),
             ("--output-file", "report writer"),
+            ("--buffer", "buffered vs streaming report sinks"),
+            (
+                "--enrich",
+                "post-scan enrichment providers (enrich feature)",
+            ),
+            ("--enrich-rate", "enrichment request rate limiter"),
+            ("--zombie", "idle scan zombie host -> run_idle"),
             ("--json", "sink selection"),
             ("--exclude", "target exclusion"),
             ("--algorithm", "TGA plugin selection"),

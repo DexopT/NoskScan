@@ -8,6 +8,7 @@
 
 pub mod correlation;
 pub mod engine;
+pub mod idle;
 pub mod packet;
 pub mod planner;
 pub mod promotion;
@@ -19,9 +20,10 @@ pub use correlation::{
     ProbeHandle, ProbeKey, ResponseEvidence, Verdict,
 };
 pub use engine::{
-    discover_hosts, discover_only, run, run_with_top_ports, select_backend, BackendInfo,
-    ScanOutcome,
+    discover_hosts, discover_only, raw_available, run, run_raw_with_zombie, run_with_top_ports,
+    select_backend, BackendInfo, ScanOutcome,
 };
+pub use idle::{discover_zombies, run_idle};
 pub use packet::{parse, ParsedPacket};
 pub use planner::{expand_ports, TargetSet};
 pub use promotion::{PromotionEvent, PromotionPolicy, PromotionRule};

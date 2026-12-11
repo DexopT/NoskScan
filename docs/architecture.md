@@ -220,15 +220,24 @@ The current CLI pipeline (`crates/nosk-cli/src/lib.rs`, `run_scan`) is:
    Matches and compiled regexes are cached for the scan. The result is
    `Service { name, product, version, cpe, banner, confidence }`; port state is
    never changed by detection.
-10. **OS matching (optional, promoted hosts only).** `--os` feeds TTL/window observations from the
-    evidence into `match_os` against the OS pack. Async connect scans expose no
-    TTL/window, so the CLI warns that the raw backend is needed for useful OS
-    observations. The starter `os.nosk` has 5 signatures, and only TTL/window
-    observations are extracted today; the full 16-probe suite is not implemented
-    (see [roadmap.md](roadmap.md)).
-11. **Reporting.** By default only open ports are retained. `nosk-report`
-    renders the same `Report` view through every requested sink and writes to
-    stdout or `--output-file`. `--explain` adds provenance/evidence to the
+10. **OS fingerprinting (optional, promoted hosts only).** On a privileged host,
+    `--os` sends the 16-probe Nmap-style suite (TSEQ SEQ/OPS/WIN/ECN, T1–T7, U1,
+    IE) through `RawTransport`. `nosk-probes/src/os/extract.rs` derives
+    observations (TTL, TCP window, DF, IP-ID, MSS, option order, timestamps,
+    flags, sequence/acknowledgment, ICMP type/code) and `match_os` ranks them
+    against the signed 83-signature `os.nosk`. Unprivileged runs fall back to
+    TTL/window evidence from existing port results and warn when nothing matches.
+11. **Enrichment (opt-in).** When built with `--features enrich`, selected
+    providers (Shodan InternetDB, OSV, Vulners) run after the deep phase on a
+    blocking path with a shared rate limiter, per-request timeout, and
+    attributable results (`PassiveObservation.source`, `ScriptFinding.name`)
+    that never overwrite active scan data. Reverse DNS fills only empty
+    hostnames.
+12. **Reporting.** By default only open ports are retained. `nosk-report`
+    streams the same `Report` view through every requested sink (header → each
+    host flushed immediately → footer, with `--buffer` restoring whole-document
+    rendering) to stdout or `--output-file`. The XML sink is validated against
+    `tests/fixtures/nmap.dtd`. `--explain` adds provenance/evidence to the
     human-readable sinks.
 
 ## Transport capability matrix and degradation rules
@@ -240,7 +249,8 @@ Scan backends:
 | `connect` | yes | (not handled; async only) |
 | `udp` | yes | no (raw sweep is TCP-only) |
 | `syn`/`fin`/`null`/`xmas`/`ack` | no | yes (IPv4) |
-| `sctp`/`ip-proto`/`idle` | no | no — explicit `TransportUnavailable` |
+| `sctp`, `ip-proto` | no — explicit `TransportUnavailable` | yes |
+| `idle` (+ `--zombie`) | no | yes |
 | IPv6 targets | yes | no — explicit error |
 | Spoofed source | no | yes (`spoof_src`) |
 | Layer-2 frame transport | no | no — `L2Transport` exists but is not a CLI-selectable scan backend |

@@ -48,7 +48,7 @@ impl Protocol {
 impl fmt::Display for Protocol {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::IpProto(n) => write!(f, "ip:{n}"),
+            Self::IpProto(_) => f.write_str("ip"),
             other => f.write_str(other.name()),
         }
     }
@@ -232,7 +232,7 @@ mod tests {
     #[test]
     fn protocol_names() {
         assert_eq!(Protocol::Tcp.name(), "tcp");
-        assert_eq!(Protocol::IpProto(47).to_string(), "ip:47");
+        assert_eq!(Protocol::IpProto(47).to_string(), "ip");
         assert_eq!(Protocol::Udp.number(), Some(17));
     }
 

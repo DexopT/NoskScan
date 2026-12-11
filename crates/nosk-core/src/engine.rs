@@ -1,25 +1,26 @@
 //! Scan orchestration for the asynchronous backend.
 
 use std::collections::{HashMap, HashSet};
-use std::net::{IpAddr, SocketAddr};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
 use nosk_common::config::PromotionMode;
 use nosk_common::{
-    DiscoveryMode, Error, HostState, Interface, IpIdStrategy, PortState, Protocol, Result,
-    ScanConfig, ScanTechnique, SourcePortStrategy, TimingProfile, TransportChoice,
+    DiscoveryMode, Error, HostState, Interface, IpIdStrategy, PortEntry, PortSpec, PortState,
+    Protocol, Result, ScanConfig, ScanTechnique, SourcePortStrategy, TimingProfile,
+    TransportChoice,
 };
 use nosk_transport::{
     arp_discover, icmp_echo_discover, interfaces, is_privileged, select_interface, tcp_probe,
-    udp_probe, TransportCaps,
+    udp_probe, OutboundPacket, TcpFlags, TransportCaps,
 };
 use tokio::sync::{mpsc, Semaphore};
 use tokio::task::JoinSet;
 use tracing::{debug, warn};
 
 use crate::correlation::{ProbeKey, ResponseEvidence, Verdict};
-use crate::packet::ParsedPacket;
+use crate::packet::{build_sctp_init, parse, ParsedPacket};
 use crate::planner::{expand_ports, TargetSet};
 use crate::promotion::{PromotionEvent, PromotionPolicy, PromotionRule};
 use crate::result::{
@@ -61,34 +62,50 @@ pub struct BackendInfo {
     pub caps: TransportCaps,
 }
 
-/// Select a backend and report its capabilities.
-pub fn select_backend(config: &ScanConfig) -> Result<BackendInfo> {
-    let async_caps = TransportCaps {
+/// Capabilities of the asynchronous operating-system-socket backend.
+fn async_caps() -> TransportCaps {
+    TransportCaps {
         zero_copy: false,
         raw: false,
         spoofing: false,
         l2: false,
         passive: false,
         max_batch: 1024,
-    };
-    let raw_caps = TransportCaps {
+    }
+}
+
+/// Capabilities of the raw packet backend.
+pub(crate) fn raw_caps() -> TransportCaps {
+    TransportCaps {
         zero_copy: false,
         raw: true,
         spoofing: true,
         l2: false,
         passive: false,
         max_batch: 64,
-    };
+    }
+}
+
+/// Describe the raw backend for capability checks and tests.
+pub(crate) fn raw_backend_info() -> BackendInfo {
+    BackendInfo {
+        name: "raw",
+        caps: raw_caps(),
+    }
+}
+
+/// Select a backend and report its capabilities.
+pub fn select_backend(config: &ScanConfig) -> Result<BackendInfo> {
     match config.transport {
         TransportChoice::Async | TransportChoice::Auto => Ok(BackendInfo {
             name: "async",
-            caps: async_caps,
+            caps: async_caps(),
         }),
         TransportChoice::Raw => {
             if raw_available() {
                 Ok(BackendInfo {
                     name: "raw",
-                    caps: raw_caps,
+                    caps: raw_caps(),
                 })
             } else {
                 Err(Error::Privilege(
@@ -107,7 +124,35 @@ pub fn select_backend(config: &ScanConfig) -> Result<BackendInfo> {
     }
 }
 
-fn effective_techniques(config: &ScanConfig, backend: &BackendInfo) -> Result<Vec<ScanTechnique>> {
+/// Check that the idle technique can run on `backend` with `zombie`.
+///
+/// Idle scanning needs raw packet construction *and* source spoofing, plus an
+/// explicit zombie host: without one every result would be a false `closed`.
+/// The error messages name the technique and the missing ingredient so
+/// operators can fix the invocation instead of misreading the results.
+pub(crate) fn idle_available(backend: &BackendInfo, zombie: Option<Ipv4Addr>) -> Result<()> {
+    if !backend.caps.raw || !backend.caps.spoofing {
+        return Err(Error::TransportUnavailable(format!(
+            "idle scanning requires raw packet construction and source spoofing, which the {} \
+             backend does not provide; rerun with --transport raw and --zombie <IPv4>",
+            backend.name
+        )));
+    }
+    if zombie.is_none() {
+        return Err(Error::Config(
+            "idle scanning requires a zombie host; pass --zombie <IPv4> so noskscan can classify \
+             ports through the zombie's IP-ID counter"
+                .into(),
+        ));
+    }
+    Ok(())
+}
+
+fn effective_techniques(
+    config: &ScanConfig,
+    backend: &BackendInfo,
+    zombie: Option<Ipv4Addr>,
+) -> Result<Vec<ScanTechnique>> {
     let requested = if config.techniques.is_empty() {
         vec![ScanTechnique::Connect]
     } else {
@@ -115,6 +160,13 @@ fn effective_techniques(config: &ScanConfig, backend: &BackendInfo) -> Result<Ve
     };
     let mut techniques = Vec::new();
     for technique in requested {
+        // Idle has its own requirement set (raw + spoofing + zombie), so it is
+        // checked before the generic raw-capability branch.
+        if technique == ScanTechnique::Idle {
+            idle_available(backend, zombie)?;
+            techniques.push(technique);
+            continue;
+        }
         if technique.requires_raw() && !backend.caps.raw {
             if config.transport == TransportChoice::Auto {
                 warn!(
@@ -127,14 +179,11 @@ fn effective_techniques(config: &ScanConfig, backend: &BackendInfo) -> Result<Ve
                 continue;
             }
             return Err(Error::TransportUnavailable(format!(
-                "technique '{}' requires the raw backend, which is unavailable",
-                technique.as_str()
+                "technique '{}' requires raw packet construction, which the {} backend does not \
+                 provide; rerun with --transport raw",
+                technique.as_str(),
+                backend.name
             )));
-        }
-        if technique == ScanTechnique::Idle {
-            return Err(Error::TransportUnavailable(
-                "idle scanning requires a zombie host and the raw backend".into(),
-            ));
         }
         techniques.push(technique);
     }
@@ -146,7 +195,7 @@ fn effective_techniques(config: &ScanConfig, backend: &BackendInfo) -> Result<Ve
     Ok(techniques)
 }
 
-fn probe_timeout(profile: &TimingProfile) -> Duration {
+pub(crate) fn probe_timeout(profile: &TimingProfile) -> Duration {
     if profile.host_timeout.is_zero() {
         profile.initial_rtt.max(Duration::from_millis(100))
     } else {
@@ -175,7 +224,7 @@ pub async fn run_with_top_ports(config: &ScanConfig, top_ports: &[u16]) -> Resul
                     .into(),
             ));
         }
-        return run_raw(config, top_ports).await;
+        return run_raw_with_zombie(config, top_ports, None).await;
     }
     run_async(config, top_ports).await
 }
@@ -184,14 +233,16 @@ async fn run_async(config: &ScanConfig, top_ports: &[u16]) -> Result<ScanOutcome
     let started = SystemTime::now();
     let clock = Instant::now();
     let backend = select_backend(config)?;
-    let techniques = effective_techniques(config, &backend)?;
-    if techniques
+    let techniques = effective_techniques(config, &backend, None)?;
+    if let Some(technique) = techniques
         .iter()
-        .any(|technique| !matches!(technique, ScanTechnique::Connect | ScanTechnique::Udp))
+        .find(|technique| !matches!(technique, ScanTechnique::Connect | ScanTechnique::Udp))
     {
-        return Err(Error::TransportUnavailable(
-            "the async engine supports connect and UDP scans only".into(),
-        ));
+        return Err(Error::TransportUnavailable(format!(
+            "the async backend cannot run technique '{}': it requires raw packet construction; \
+             rerun with --transport raw",
+            technique.as_str()
+        )));
     }
 
     let all_interfaces = interfaces()?;
@@ -694,23 +745,202 @@ pub async fn discover_hosts(config: &ScanConfig) -> Result<Vec<DiscoveredHost>> 
     Ok(discover_targets(config, &interface, &targets).await)
 }
 
+/// IP protocol numbers probed by `-s ip-proto` when the port specification is
+/// not an explicit numeric list.
+///
+/// The set mirrors Nmap's `-sO` default: ICMP, IGMP, TCP, UDP, IPv6
+/// encapsulation, GRE, ESP, AH, ICMPv6, and SCTP.
+const DEFAULT_IP_PROTOCOLS: [u8; 10] = [1, 2, 6, 17, 41, 47, 50, 51, 58, 132];
+
+/// One probe queued for the stateless raw sweep.
+#[derive(Clone, Copy, Debug)]
+struct RawJob {
+    /// Probe identity. For IP-protocol probes `key.dst_port` is the protocol
+    /// number and `key.src_port` is zero.
+    key: ProbeKey,
+    /// TCP sequence number, or the SCTP initiate tag for `-s sctp`.
+    token: u32,
+}
+
+/// Return the raw technique selected from the configured technique list.
+///
+/// The stateless sweep runs a single technique, chosen as the first raw-capable
+/// entry in configuration order; with no explicit selection it falls back to a
+/// TCP SYN sweep. Idle scanning is not a stateless sweep technique: it runs
+/// through [`crate::run_idle`] (or [`run_raw_with_zombie`] with a zombie).
+fn raw_technique(techniques: &[ScanTechnique]) -> ScanTechnique {
+    techniques
+        .iter()
+        .copied()
+        .find(|technique| {
+            matches!(
+                technique,
+                ScanTechnique::Syn
+                    | ScanTechnique::Fin
+                    | ScanTechnique::Null
+                    | ScanTechnique::Xmas
+                    | ScanTechnique::Ack
+                    | ScanTechnique::Sctp
+                    | ScanTechnique::IpProto
+            )
+        })
+        .unwrap_or(ScanTechnique::Syn)
+}
+
+/// Expand the port specification into the IP protocol numbers probed by
+/// `-s ip-proto`.
+///
+/// A specification made only of explicit single ports and ranges is interpreted
+/// as a list of IP protocol numbers; `top:N` entries (or an empty specification)
+/// select [`DEFAULT_IP_PROTOCOLS`] instead. Explicit numbers must fit in a byte
+/// because the IP protocol field is eight bits wide.
+fn ip_protocol_targets(spec: &PortSpec) -> Result<Vec<u8>> {
+    let all_explicit = !spec.entries.is_empty()
+        && spec
+            .entries
+            .iter()
+            .all(|entry| !matches!(entry, PortEntry::Top { .. }));
+    if !all_explicit {
+        return Ok(DEFAULT_IP_PROTOCOLS.to_vec());
+    }
+    let mut protocols = Vec::new();
+    for entry in &spec.entries {
+        match entry {
+            PortEntry::Single { port, .. } => push_ip_protocol(&mut protocols, *port)?,
+            PortEntry::Range { start, end, .. } => {
+                for number in *start..=*end {
+                    push_ip_protocol(&mut protocols, number)?;
+                }
+            }
+            PortEntry::Top { .. } => {}
+        }
+    }
+    Ok(protocols)
+}
+
+/// Append one IP protocol number, rejecting values the IP header cannot carry.
+fn push_ip_protocol(protocols: &mut Vec<u8>, value: u16) -> Result<()> {
+    let number = u8::try_from(value).map_err(|_| {
+        Error::Config(format!(
+            "IP protocol number {value} is out of range for -s ip-proto (0-255); \
+             pass explicit protocol numbers or omit the port specification"
+        ))
+    })?;
+    if !protocols.contains(&number) {
+        protocols.push(number);
+    }
+    Ok(())
+}
+
+/// Build the outbound packet for one raw job.
+///
+/// TCP techniques set the transport fields via [`OutboundPacket`] overrides and
+/// let the backend compute the checksum. SCTP carries its common header (ports,
+/// verification tag, CRC-32c) inside the payload because the kernel does not
+/// rewrite SCTP headers. IP-protocol probes are an IP header with no payload.
+fn raw_outbound_packet(job: &RawJob, technique: ScanTechnique) -> OutboundPacket {
+    let mut packet = OutboundPacket::new(
+        SocketAddr::new(job.key.dst_ip, job.key.dst_port),
+        job.key.proto,
+        technique,
+    );
+    match technique {
+        ScanTechnique::Sctp => {
+            let initial_tsn = job
+                .token
+                .wrapping_mul(0x9e37_79b9)
+                .wrapping_add(0x7f4a_7c15);
+            packet.payload =
+                build_sctp_init(job.key.src_port, job.key.dst_port, job.token, initial_tsn);
+        }
+        ScanTechnique::IpProto => {}
+        _ => {
+            packet.src_port_override = Some(job.key.src_port);
+            packet.tcp_seq = Some(job.token);
+            packet.tcp_ack = Some(0);
+            packet.tcp_flags = match technique {
+                ScanTechnique::Syn => TcpFlags::syn(),
+                ScanTechnique::Fin => TcpFlags::fin(),
+                ScanTechnique::Null => TcpFlags::empty(),
+                ScanTechnique::Xmas => TcpFlags::xmas(),
+                ScanTechnique::Ack => TcpFlags::ack(),
+                _ => TcpFlags::syn(),
+            };
+        }
+    }
+    packet
+}
+
+/// Execute a raw scan, running the idle technique when a zombie is supplied.
+///
+/// This is the engine-side wiring for `-s idle --zombie <IPv4>`: with an idle
+/// technique and `Some(zombie)` the call is delegated to
+/// [`crate::run_idle`], and with an idle technique and no zombie it fails with
+/// an explicit configuration error instead of silently falling back to another
+/// technique. Every other technique keeps using [`run_raw`] unchanged.
+pub async fn run_raw_with_zombie(
+    config: &ScanConfig,
+    top_ports: &[u16],
+    zombie: Option<Ipv4Addr>,
+) -> Result<ScanOutcome> {
+    config.validate()?;
+    if config.techniques.contains(&ScanTechnique::Idle) {
+        return match zombie {
+            Some(zombie) => crate::idle::run_idle(config, zombie, top_ports).await,
+            None => Err(Error::Config(
+                "idle scanning requires a zombie host; pass --zombie <IPv4> or call run_idle \
+                 with an explicit zombie address"
+                    .into(),
+            )),
+        };
+    }
+    run_raw(config, top_ports).await
+}
+
 /// Execute a one-shot stateless raw sweep.
 ///
 /// The raw engine supports the techniques that cannot be expressed through the
-/// operating system's TCP stack: SYN, FIN, NULL, XMAS, and ACK. It sends one
-/// probe per target/port pair and correlates replies through
-/// [`crate::correlation::stateless::StatelessStore`]. No target set is retained beyond the
-/// in-flight window.
+/// operating system's TCP stack:
+///
+/// * TCP SYN, FIN, NULL, XMAS, and ACK against the expanded port specification;
+/// * SCTP INIT (`-s sctp`), which sends one INIT chunk per expanded port;
+/// * IP protocol scanning (`-s ip-proto`), which sends one empty IP packet per
+///   protocol number.
+///
+/// Replies are correlated through
+/// [`crate::correlation::stateless::StatelessStore`] and every result goes
+/// through the [`ScanVerdict`] channel and the single merger; no target set is
+/// retained beyond the in-flight window.
+///
+/// # Result representation
+///
+/// * SCTP results carry `proto = Protocol::Sctp` and `port = <scanned port>`.
+/// * IP-protocol results carry `proto = Protocol::IpProto(n)` and `port = n`,
+///   that is the protocol number is used as the port field so results and
+///   reports need no new result type.
+///
+/// # IP-protocol port specification
+///
+/// When `config.ports` contains only explicit single ports and ranges, those
+/// numbers are interpreted as IP protocol numbers and must lie in `0..=255`.
+/// Otherwise (`top:N`, or an empty specification) the
+/// [`DEFAULT_IP_PROTOCOLS`] set is used. Protocol qualifiers such as `s:` are
+/// ignored for this technique.
 pub async fn run_raw(config: &ScanConfig, top_ports: &[u16]) -> Result<ScanOutcome> {
     use crate::correlation::stateless::StatelessStore;
-    use crate::correlation::{CorrelationStore, ProbeKey};
-    use crate::packet::parse;
-    use nosk_transport::{OutboundPacket, RawTransport, TcpFlags, Transport};
+    use crate::correlation::CorrelationStore;
+    use nosk_transport::{RawTransport, Transport};
     use rand::Rng;
     use std::collections::{HashMap, VecDeque};
-    use std::net::SocketAddr;
 
     config.validate()?;
+    if config.techniques.contains(&ScanTechnique::Idle) {
+        return Err(Error::Config(
+            "idle scanning requires a zombie host; call run_idle with the zombie address (CLI: \
+             --zombie <IPv4>) instead of the standard raw sweep"
+                .into(),
+        ));
+    }
     if !raw_available() {
         return Err(Error::Privilege(
             "raw transport",
@@ -725,27 +955,25 @@ pub async fn run_raw(config: &ScanConfig, top_ports: &[u16]) -> Result<ScanOutco
         .expand()
         .await?;
     let ports = expand_ports(&config.ports, top_ports);
-    if ports.is_empty() {
+    let technique = raw_technique(&config.techniques);
+    // IP-protocol probes are derived from the port specification; every other
+    // technique scans the expanded ports.
+    let protocols = if technique == ScanTechnique::IpProto {
+        ip_protocol_targets(&config.ports)?
+    } else {
+        Vec::new()
+    };
+    if technique != ScanTechnique::IpProto && ports.is_empty() {
         return Err(Error::Config(
             "port specification expanded to zero ports; top:N requires a service pack".into(),
         ));
     }
-    let technique = config
-        .techniques
-        .iter()
-        .copied()
-        .find(|technique| {
-            matches!(
-                technique,
-                ScanTechnique::Syn
-                    | ScanTechnique::Fin
-                    | ScanTechnique::Null
-                    | ScanTechnique::Xmas
-                    | ScanTechnique::Ack
-            )
-        })
-        .unwrap_or(ScanTechnique::Syn);
-    let transport = RawTransport::open(&interface)?;
+    let extra_protocols: Vec<u8> = match technique {
+        ScanTechnique::Sctp => vec![Protocol::Sctp.number().unwrap_or(132)],
+        ScanTechnique::IpProto => protocols.clone(),
+        _ => Vec::new(),
+    };
+    let transport = RawTransport::open_for(&interface, &extra_protocols)?;
     let parallelism = config.timing.parallelism.clamp(1, 4096);
     let store = StatelessStore::new(parallelism.saturating_mul(2), 0);
     let timeout = probe_timeout(&config.timing).min(Duration::from_secs(5));
@@ -756,31 +984,67 @@ pub async fn run_raw(config: &ScanConfig, top_ports: &[u16]) -> Result<ScanOutco
             .map(|duration| duration.as_nanos() as u64)
             .unwrap_or(1)
     });
-    let mut jobs_vec: Vec<(ProbeKey, u32)> = Vec::new();
+    let mut jobs_vec: Vec<RawJob> = Vec::new();
     for address in &targets {
         if address.is_ipv6() {
             return Err(Error::TransportUnavailable(
                 "the raw backend is IPv4-only; use the async engine for IPv6 targets".into(),
             ));
         }
-        for (proto, port) in &ports {
-            if *proto != Protocol::Tcp {
-                return Err(Error::TransportUnavailable(
-                    "the raw sweep supports TCP techniques only".into(),
-                ));
+        match technique {
+            ScanTechnique::IpProto => {
+                for number in &protocols {
+                    jobs_vec.push(RawJob {
+                        key: ProbeKey {
+                            dst_ip: *address,
+                            dst_port: u16::from(*number),
+                            src_port: 0,
+                            proto: Protocol::IpProto(*number),
+                            technique,
+                        },
+                        token: 0,
+                    });
+                }
             }
-            let src_port = select_source_port(config.stealth.source_port, &mut rng);
-            let seq = rng.gen::<u32>().max(1);
-            jobs_vec.push((
-                ProbeKey {
-                    dst_ip: *address,
-                    dst_port: *port,
-                    src_port,
-                    proto: *proto,
-                    technique,
-                },
-                seq,
-            ));
+            ScanTechnique::Sctp => {
+                for (_proto, port) in &ports {
+                    let src_port = select_source_port(config.stealth.source_port, &mut rng);
+                    let initiate_tag = rng.gen::<u32>().max(1);
+                    jobs_vec.push(RawJob {
+                        key: ProbeKey {
+                            dst_ip: *address,
+                            dst_port: *port,
+                            src_port,
+                            proto: Protocol::Sctp,
+                            technique,
+                        },
+                        token: initiate_tag,
+                    });
+                }
+            }
+            _ => {
+                for (proto, port) in &ports {
+                    if *proto != Protocol::Tcp {
+                        return Err(Error::TransportUnavailable(
+                            "TCP raw techniques scan TCP ports only; use -s udp or -s sctp \
+                             for other protocols"
+                                .into(),
+                        ));
+                    }
+                    let src_port = select_source_port(config.stealth.source_port, &mut rng);
+                    let seq = rng.gen::<u32>().max(1);
+                    jobs_vec.push(RawJob {
+                        key: ProbeKey {
+                            dst_ip: *address,
+                            dst_port: *port,
+                            src_port,
+                            proto: *proto,
+                            technique,
+                        },
+                        token: seq,
+                    });
+                }
+            }
         }
     }
     if config.stealth.randomize_order {
@@ -788,7 +1052,7 @@ pub async fn run_raw(config: &ScanConfig, top_ports: &[u16]) -> Result<ScanOutco
         // reproduces the exact dispatch order on either backend.
         shuffle_jobs(&mut jobs_vec, sweep_seed);
     }
-    let mut jobs: VecDeque<(ProbeKey, u32)> = jobs_vec.into();
+    let mut jobs: VecDeque<RawJob> = jobs_vec.into();
     let total_jobs = jobs.len();
     let discovered: Vec<DiscoveredHost> = targets
         .iter()
@@ -807,25 +1071,11 @@ pub async fn run_raw(config: &ScanConfig, top_ports: &[u16]) -> Result<ScanOutco
     let hard_deadline = clock + timeout + Duration::from_secs(2);
     while completed < total_jobs && clock.elapsed() < timeout + Duration::from_secs(2) {
         while store.in_flight() < parallelism {
-            let Some((key, seq)) = jobs.pop_front() else {
+            let Some(job) = jobs.pop_front() else {
                 break;
             };
-            let mut packet = OutboundPacket::new(
-                SocketAddr::new(key.dst_ip, key.dst_port),
-                Protocol::Tcp,
-                technique,
-            );
-            packet.src_port_override = Some(key.src_port);
-            packet.tcp_seq = Some(seq);
-            packet.tcp_ack = Some(0);
-            packet.tcp_flags = match technique {
-                ScanTechnique::Syn => TcpFlags::syn(),
-                ScanTechnique::Fin => TcpFlags::fin(),
-                ScanTechnique::Null => TcpFlags::empty(),
-                ScanTechnique::Xmas => TcpFlags::xmas(),
-                ScanTechnique::Ack => TcpFlags::ack(),
-                _ => TcpFlags::syn(),
-            };
+            let key = job.key;
+            let mut packet = raw_outbound_packet(&job, technique);
             packet.ttl_override = config.stealth.ttl;
             packet.tos_override = config.stealth.tos;
             packet.fragment_mtu = config.stealth.fragment;
@@ -851,18 +1101,9 @@ pub async fn run_raw(config: &ScanConfig, top_ports: &[u16]) -> Result<ScanOutco
         let packets = transport.recv_batch(&mut buffer, Duration::from_millis(25))?;
         for raw in packets {
             if let Some(parsed) = parse(raw) {
-                if let Some(verdict) = store.on_packet(&parsed) {
-                    if let Some(src) = parsed.src {
-                        let key = ProbeKey {
-                            dst_ip: src,
-                            dst_port: parsed.src_port.unwrap_or(0),
-                            src_port: parsed.dst_port.unwrap_or(0),
-                            proto: Protocol::Tcp,
-                            technique,
-                        };
-                        emit_raw_verdict(&verdict_tx, key, verdict);
-                        completed += 1;
-                    }
+                if let Some((key, verdict)) = store.on_packet_with_key(&parsed) {
+                    emit_raw_verdict(&verdict_tx, key, verdict);
+                    completed += 1;
                 }
             }
         }
@@ -897,6 +1138,7 @@ pub async fn run_raw(config: &ScanConfig, top_ports: &[u16]) -> Result<ScanOutco
         sent,
         total_jobs,
         completed,
+        technique = technique.as_str(),
         interface = %interface.name,
         "raw sweep complete"
     );
@@ -927,7 +1169,7 @@ pub async fn run_raw(config: &ScanConfig, top_ports: &[u16]) -> Result<ScanOutco
 }
 
 /// Shuffle probe jobs with the bijective permutation used by the stateless sweep.
-fn shuffle_jobs<T: Copy>(jobs: &mut [T], seed: u64) {
+pub(crate) fn shuffle_jobs<T: Copy>(jobs: &mut [T], seed: u64) {
     if jobs.len() < 2 {
         return;
     }
@@ -971,7 +1213,7 @@ fn select_ip_id(strategy: IpIdStrategy, rng: &mut impl rand::Rng, counter: &mut 
 ///
 /// Returns the discovered addresses in input order. This is the only place a
 /// [`HostResult`] is created during a scan.
-fn merge_discovered(
+pub(crate) fn merge_discovered(
     hosts: &mut HashMap<IpAddr, HostResult>,
     discovered: &[DiscoveredHost],
 ) -> Vec<IpAddr> {
@@ -991,7 +1233,7 @@ fn merge_discovered(
 /// a verdict mutates [`HostResult`] port state. For a `(port, protocol)` tuple
 /// the first non-filtered verdict wins; a filtered verdict only fills a slot
 /// that no other verdict claimed.
-fn merge_verdict(hosts: &mut HashMap<IpAddr, HostResult>, verdict: ScanVerdict) {
+pub(crate) fn merge_verdict(hosts: &mut HashMap<IpAddr, HostResult>, verdict: ScanVerdict) {
     let Some(host) = hosts.get_mut(&verdict.key.dst_ip) else {
         debug!(target = %verdict.key.dst_ip, "verdict for undiscovered host dropped");
         return;
@@ -1021,7 +1263,7 @@ fn merge_verdict(hosts: &mut HashMap<IpAddr, HostResult>, verdict: ScanVerdict) 
 }
 
 /// Drain every verdict currently queued on the channel into the host map.
-fn drain_verdicts(
+pub(crate) fn drain_verdicts(
     hosts: &mut HashMap<IpAddr, HostResult>,
     verdicts: &mut mpsc::UnboundedReceiver<ScanVerdict>,
 ) {
@@ -1091,7 +1333,7 @@ fn promotion_ports(rule: PromotionRule, ports: &[PortResult]) -> Vec<u16> {
 ///
 /// The engine does not run any deep phase: the events are advisory and the CLI
 /// owns service and OS detection for promoted hosts.
-fn build_promotions(mode: PromotionMode, hosts: &[HostResult]) -> Vec<PromotionEvent> {
+pub(crate) fn build_promotions(mode: PromotionMode, hosts: &[HostResult]) -> Vec<PromotionEvent> {
     let rule = PromotionRule::from(mode);
     let policy = PromotionPolicy::new(rule);
     let mut events = Vec::new();
@@ -1573,5 +1815,321 @@ mod tests {
         assert_eq!(events.len(), 1);
         assert_eq!(events[0].evidence.rtt, Duration::from_millis(3));
         assert_eq!(events[0].promoted_ports, vec![80, 443]);
+    }
+
+    fn raw_backend() -> BackendInfo {
+        BackendInfo {
+            name: "raw",
+            caps: raw_caps(),
+        }
+    }
+
+    fn async_backend() -> BackendInfo {
+        BackendInfo {
+            name: "async",
+            caps: async_caps(),
+        }
+    }
+
+    fn technique_config(transport: TransportChoice, techniques: Vec<ScanTechnique>) -> ScanConfig {
+        ScanConfig {
+            targets: vec!["192.0.2.1".parse().expect("target")],
+            ports: "80".parse().expect("ports"),
+            techniques,
+            transport,
+            ..ScanConfig::default()
+        }
+    }
+
+    #[test]
+    fn raw_backend_accepts_sctp_and_ip_proto() {
+        let backend = raw_backend();
+        for technique in [ScanTechnique::Sctp, ScanTechnique::IpProto] {
+            let config = technique_config(TransportChoice::Raw, vec![technique]);
+            let techniques = effective_techniques(&config, &backend, None).expect("accepted");
+            assert_eq!(techniques, vec![technique]);
+        }
+    }
+
+    #[test]
+    fn async_backend_rejects_sctp_and_ip_proto_with_capability_error() {
+        let backend = async_backend();
+        for technique in [ScanTechnique::Sctp, ScanTechnique::IpProto] {
+            let config = technique_config(TransportChoice::Async, vec![technique]);
+            let error = effective_techniques(&config, &backend, None).expect_err("rejected");
+            match error {
+                Error::TransportUnavailable(message) => {
+                    assert!(
+                        message.contains("raw packet construction"),
+                        "error names the missing capability: {message}"
+                    );
+                    assert!(message.contains(technique.as_str()), "{message}");
+                }
+                other => panic!("unexpected error: {other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn idle_scanning_is_rejected_on_the_async_backend() {
+        let config = technique_config(TransportChoice::Async, vec![ScanTechnique::Idle]);
+        let zombie = Ipv4Addr::new(192, 0, 2, 66);
+        let error = effective_techniques(&config, &async_backend(), Some(zombie))
+            .expect_err("async backend cannot spoof");
+        match error {
+            Error::TransportUnavailable(message) => {
+                assert!(message.contains("idle scanning"), "{message}");
+                assert!(
+                    message.contains("raw packet construction") && message.contains("spoofing"),
+                    "the error names the missing capabilities: {message}"
+                );
+            }
+            other => panic!("unexpected error: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn idle_scanning_requires_a_zombie_host() {
+        let config = technique_config(TransportChoice::Raw, vec![ScanTechnique::Idle]);
+        let error = effective_techniques(&config, &raw_backend(), None).expect_err("no zombie");
+        match error {
+            Error::Config(message) => {
+                assert!(message.contains("idle scanning"), "{message}");
+                assert!(message.contains("zombie"), "{message}");
+            }
+            other => panic!("unexpected error: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn idle_scanning_is_accepted_with_raw_sockets_and_a_zombie() {
+        let config = technique_config(TransportChoice::Raw, vec![ScanTechnique::Idle]);
+        let zombie = Ipv4Addr::new(192, 0, 2, 66);
+        let techniques =
+            effective_techniques(&config, &raw_backend(), Some(zombie)).expect("accepted");
+        assert_eq!(techniques, vec![ScanTechnique::Idle]);
+    }
+
+    #[tokio::test]
+    async fn raw_dispatch_requires_a_zombie_for_idle() {
+        let config = technique_config(TransportChoice::Raw, vec![ScanTechnique::Idle]);
+        let error = run_raw_with_zombie(&config, &[], None)
+            .await
+            .expect_err("idle without a zombie must not degrade");
+        match error {
+            Error::Config(message) => {
+                assert!(message.contains("zombie"), "{message}");
+                assert!(message.contains("--zombie"), "{message}");
+            }
+            other => panic!("unexpected error: {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn standard_raw_sweep_rejects_idle_instead_of_falling_back_to_syn() {
+        // The guard runs before the privilege check, so this is testable without
+        // root: a raw sweep must never silently downgrade `-s idle` to SYN.
+        let config = technique_config(TransportChoice::Raw, vec![ScanTechnique::Idle]);
+        let error = run_raw(&config, &[])
+            .await
+            .expect_err("the standard raw sweep must reject idle");
+        match error {
+            Error::Config(message) => {
+                assert!(message.contains("run_idle"), "{message}");
+                assert!(message.contains("--zombie"), "{message}");
+            }
+            other => panic!("unexpected error: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn raw_technique_selection_prefers_configuration_order() {
+        assert_eq!(raw_technique(&[]), ScanTechnique::Syn);
+        assert_eq!(raw_technique(&[ScanTechnique::Sctp]), ScanTechnique::Sctp);
+        assert_eq!(
+            raw_technique(&[ScanTechnique::IpProto]),
+            ScanTechnique::IpProto
+        );
+        assert_eq!(
+            raw_technique(&[ScanTechnique::Ack, ScanTechnique::Syn]),
+            ScanTechnique::Ack
+        );
+        assert_eq!(
+            raw_technique(&[ScanTechnique::Connect, ScanTechnique::Fin]),
+            ScanTechnique::Fin
+        );
+    }
+
+    #[test]
+    fn ip_protocol_targets_use_the_default_set_for_top_ports() {
+        let spec: PortSpec = "top:100".parse().expect("ports");
+        assert_eq!(
+            ip_protocol_targets(&spec).expect("targets"),
+            DEFAULT_IP_PROTOCOLS.to_vec()
+        );
+        // An empty specification also selects the default set.
+        let empty = PortSpec::default();
+        assert_eq!(
+            ip_protocol_targets(&empty).expect("targets"),
+            DEFAULT_IP_PROTOCOLS.to_vec()
+        );
+    }
+
+    #[test]
+    fn ip_protocol_targets_expand_an_explicit_numeric_list() {
+        let spec: PortSpec = "1,47,132".parse().expect("ports");
+        assert_eq!(
+            ip_protocol_targets(&spec).expect("targets"),
+            vec![1, 47, 132]
+        );
+        let range: PortSpec = "6-8".parse().expect("ports");
+        assert_eq!(ip_protocol_targets(&range).expect("targets"), vec![6, 7, 8]);
+        // Duplicates from overlapping entries are removed.
+        let overlapping: PortSpec = "1,1,1-2".parse().expect("ports");
+        assert_eq!(
+            ip_protocol_targets(&overlapping).expect("targets"),
+            vec![1, 2]
+        );
+    }
+
+    #[test]
+    fn ip_protocol_targets_reject_out_of_range_numbers() {
+        let spec: PortSpec = "300".parse().expect("ports");
+        let error = ip_protocol_targets(&spec).expect_err("out of range");
+        match error {
+            Error::Config(message) => assert!(message.contains("0-255"), "{message}"),
+            other => panic!("unexpected error: {other:?}"),
+        }
+        // A range stops at the first out-of-range value instead of expanding.
+        let range: PortSpec = "1-300".parse().expect("ports");
+        assert!(matches!(ip_protocol_targets(&range), Err(Error::Config(_))));
+    }
+
+    fn test_job(proto: Protocol, dst_port: u16, src_port: u16, technique: ScanTechnique) -> RawJob {
+        RawJob {
+            key: ProbeKey {
+                dst_ip: "192.0.2.20".parse().expect("ip"),
+                dst_port,
+                src_port,
+                proto,
+                technique,
+            },
+            token: 0x1122_3344,
+        }
+    }
+
+    #[test]
+    fn raw_sctp_job_builds_an_init_payload_with_the_scanned_ports() {
+        let job = test_job(Protocol::Sctp, 8080, 40_000, ScanTechnique::Sctp);
+        let packet = raw_outbound_packet(&job, ScanTechnique::Sctp);
+        let header = crate::packet::parse_sctp(&packet.payload).expect("sctp header");
+        assert_eq!(header.src_port, 40_000);
+        assert_eq!(header.dst_port, 8080);
+        assert_eq!(
+            header.chunk_type,
+            Some(crate::packet::SCTP_CHUNK_INIT),
+            "an SCTP scan sends an INIT chunk"
+        );
+        assert_eq!(
+            packet.src_port_override, None,
+            "SCTP ports live in the payload"
+        );
+        assert_eq!(packet.tcp_seq, None);
+    }
+
+    #[test]
+    fn raw_ip_protocol_job_is_an_empty_packet() {
+        let job = test_job(Protocol::IpProto(47), 47, 0, ScanTechnique::IpProto);
+        let packet = raw_outbound_packet(&job, ScanTechnique::IpProto);
+        assert!(packet.payload.is_empty());
+        assert_eq!(packet.proto, Protocol::IpProto(47));
+        assert_eq!(
+            packet.dst.port(),
+            47,
+            "the pseudo-port is the protocol number"
+        );
+        assert_eq!(packet.src_port_override, None);
+        assert_eq!(packet.tcp_flags, TcpFlags::default());
+    }
+
+    /// Return the name of a loopback interface usable by an end-to-end test.
+    fn loopback_interface() -> Option<String> {
+        let interfaces = interfaces().ok()?;
+        interfaces
+            .iter()
+            .find(|interface| interface.ipv4.iter().any(|net| net.addr().is_loopback()))
+            .map(|interface| interface.name.clone())
+    }
+
+    /// Root-only end-to-end smoke test for the raw SCTP sweep.
+    ///
+    /// Sends an INIT chunk to a closed loopback port and asserts that the sweep
+    /// completes and merges exactly one SCTP verdict through the channel. The
+    /// resulting state is environment-dependent (closed or filtered), so only
+    /// the result shape is asserted. Marked `#[ignore]` because it needs root
+    /// and raw sockets; run it with `cargo test -p nosk-core -- --ignored`.
+    #[tokio::test]
+    #[ignore = "requires root and raw-socket privileges"]
+    async fn raw_sctp_sweep_emits_a_verdict() {
+        let Some(interface) = loopback_interface() else {
+            return;
+        };
+        let mut config = ScanConfig {
+            targets: vec!["127.0.0.1".parse().expect("target")],
+            ports: "9999".parse().expect("ports"),
+            techniques: vec![ScanTechnique::Sctp],
+            transport: TransportChoice::Raw,
+            interface: Some(interface),
+            timing: TimingProfile::for_template(TimingTemplate::T5),
+            ..ScanConfig::default()
+        };
+        config.discovery.mode = DiscoveryMode::None;
+        let outcome = run_raw(&config, &[]).await.expect("raw SCTP sweep");
+        assert_eq!(outcome.backend, "raw");
+        assert_eq!(outcome.hosts.len(), 1);
+        let ports = &outcome.hosts[0].ports;
+        assert_eq!(ports.len(), 1, "one verdict per scanned port");
+        assert_eq!(ports[0].port, 9999);
+        assert_eq!(ports[0].proto, Protocol::Sctp);
+        assert!(matches!(
+            &ports[0].provenance,
+            Provenance::Active { backend, technique, shard: 0 }
+                if backend == "raw" && technique == "sctp"
+        ));
+    }
+
+    /// Root-only end-to-end smoke test for the raw IP-protocol sweep.
+    ///
+    /// `-p 47` selects GRE as the only protocol number; the sweep must merge a
+    /// single `IpProto(47)` verdict using protocol 47 as the port field. Marked
+    /// `#[ignore]` because it needs root and raw sockets.
+    #[tokio::test]
+    #[ignore = "requires root and raw-socket privileges"]
+    async fn raw_ip_protocol_sweep_emits_a_verdict() {
+        let Some(interface) = loopback_interface() else {
+            return;
+        };
+        let mut config = ScanConfig {
+            targets: vec!["127.0.0.1".parse().expect("target")],
+            ports: "47".parse().expect("ports"),
+            techniques: vec![ScanTechnique::IpProto],
+            transport: TransportChoice::Raw,
+            interface: Some(interface),
+            timing: TimingProfile::for_template(TimingTemplate::T5),
+            ..ScanConfig::default()
+        };
+        config.discovery.mode = DiscoveryMode::None;
+        let outcome = run_raw(&config, &[]).await.expect("raw IP-protocol sweep");
+        assert_eq!(outcome.backend, "raw");
+        assert_eq!(outcome.hosts.len(), 1);
+        let ports = &outcome.hosts[0].ports;
+        assert_eq!(ports.len(), 1, "one verdict per protocol number");
+        assert_eq!(ports[0].port, 47, "the port field is the protocol number");
+        assert_eq!(ports[0].proto, Protocol::IpProto(47));
+        assert!(matches!(
+            &ports[0].provenance,
+            Provenance::Active { backend, technique, shard: 0 }
+                if backend == "raw" && technique == "ip-proto"
+        ));
     }
 }

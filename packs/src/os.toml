@@ -1,36 +1,1992 @@
 [[signatures]]
-name = "Linux 5.x-6.x"
+name = "Linux 6.7-6.9 (kernel)"
+accuracy = 95
+tests = [
+    [
+    "TTL",
+    "^64$",
+],
+    [
+    "WINDOW",
+    "^64240$",
+],
+    [
+    "DF",
+    "^1$",
+],
+    [
+    "MSS",
+    "^1460$",
+],
+    [
+    "OPT",
+    "^MSTNW$",
+],
+    [
+    "TS",
+    "^1$",
+],
+]
+cpe = ["cpe:/o:linux:linux_kernel:6.7"]
+
+[[signatures]]
+name = "Linux 6.1-6.6 (kernel)"
+accuracy = 94
+tests = [
+    [
+    "TTL",
+    "^64$",
+],
+    [
+    "WINDOW",
+    "^(64240|64860|65160)$",
+],
+    [
+    "DF",
+    "^1$",
+],
+    [
+    "MSS",
+    "^1460$",
+],
+    [
+    "OPT",
+    "^MSTNW$",
+],
+    [
+    "TS",
+    "^1$",
+],
+]
+cpe = ["cpe:/o:linux:linux_kernel:6.1"]
+
+[[signatures]]
+name = "Linux 5.15-5.19 (kernel)"
+accuracy = 93
+tests = [
+    [
+    "TTL",
+    "^64$",
+],
+    [
+    "WINDOW",
+    "^(64240|64860)$",
+],
+    [
+    "DF",
+    "^1$",
+],
+    [
+    "OPT",
+    "^MSTNW$",
+],
+    [
+    "TS",
+    "^1$",
+],
+]
+cpe = ["cpe:/o:linux:linux_kernel:5.15"]
+
+[[signatures]]
+name = "Linux 5.4-5.10 (kernel)"
 accuracy = 92
 tests = [
     [
     "TTL",
-    "^6[0-4]$",
+    "^64$",
 ],
     [
     "WINDOW",
-    "^(64240|64860|65535)$",
+    "^64240$",
+],
+    [
+    "DF",
+    "^1$",
+],
+    [
+    "OPT",
+    "^MSTNW$",
 ],
 ]
-cpe = ["cpe:/o:linux:linux_kernel:6"]
+cpe = ["cpe:/o:linux:linux_kernel:5.4"]
 
 [[signatures]]
-name = "Linux 4.x"
-accuracy = 88
+name = "Linux 4.15-4.19 (kernel)"
+accuracy = 90
 tests = [
     [
     "TTL",
-    "^6[0-4]$",
+    "^64$",
 ],
     [
     "WINDOW",
     "^(29200|5840)$",
 ],
+    [
+    "DF",
+    "^1$",
+],
+    [
+    "OPT",
+    "^MSTNW$",
+],
 ]
-cpe = ["cpe:/o:linux:linux_kernel:4"]
+cpe = ["cpe:/o:linux:linux_kernel:4.15"]
 
 [[signatures]]
-name = "Windows 10/11"
+name = "Linux 4.4-4.14 (kernel)"
+accuracy = 89
+tests = [
+    [
+    "TTL",
+    "^64$",
+],
+    [
+    "WINDOW",
+    "^29200$",
+],
+    [
+    "DF",
+    "^1$",
+],
+    [
+    "MSS",
+    "^1460$",
+],
+    [
+    "OPT",
+    "^MSTNW$",
+],
+]
+cpe = ["cpe:/o:linux:linux_kernel:4.4"]
+
+[[signatures]]
+name = "Linux 3.10-3.16 (kernel)"
+accuracy = 86
+tests = [
+    [
+    "TTL",
+    "^64$",
+],
+    [
+    "WINDOW",
+    "^(14600|29200)$",
+],
+    [
+    "DF",
+    "^1$",
+],
+    [
+    "MSS",
+    "^1460$",
+],
+]
+cpe = ["cpe:/o:linux:linux_kernel:3.10"]
+
+[[signatures]]
+name = "Linux 3.2 (kernel)"
+accuracy = 84
+tests = [
+    [
+    "TTL",
+    "^64$",
+],
+    [
+    "WINDOW",
+    "^(5840|5792)$",
+],
+    [
+    "DF",
+    "^1$",
+],
+    [
+    "OPT",
+    "^MSTNW$",
+],
+]
+cpe = ["cpe:/o:linux:linux_kernel:3.2"]
+
+[[signatures]]
+name = "Linux 2.6 (kernel)"
+accuracy = 82
+tests = [
+    [
+    "TTL",
+    "^64$",
+],
+    [
+    "WINDOW",
+    "^5840$",
+],
+    [
+    "DF",
+    "^1$",
+],
+    [
+    "OPT",
+    "^MSTNW$",
+],
+    [
+    "TS",
+    "^1$",
+],
+]
+cpe = ["cpe:/o:linux:linux_kernel:2.6"]
+
+[[signatures]]
+name = "Linux 2.4 (kernel)"
+accuracy = 76
+tests = [
+    [
+    "TTL",
+    "^64$",
+],
+    [
+    "WINDOW",
+    "^(5792|5840)$",
+],
+    [
+    "OPT",
+    "^M$",
+],
+    [
+    "TS",
+    "^0$",
+],
+]
+cpe = ["cpe:/o:linux:linux_kernel:2.4"]
+
+[[signatures]]
+name = "Ubuntu 24.04 LTS"
+accuracy = 93
+tests = [
+    [
+    "TTL",
+    "^64$",
+],
+    [
+    "WINDOW",
+    "^64860$",
+],
+    [
+    "DF",
+    "^1$",
+],
+    [
+    "MSS",
+    "^1460$",
+],
+    [
+    "OPT",
+    "^MSTNW$",
+],
+    [
+    "TS",
+    "^1$",
+],
+]
+cpe = ["cpe:/o:canonical:ubuntu_linux:24.04"]
+
+[[signatures]]
+name = "Ubuntu 22.04 LTS"
+accuracy = 92
+tests = [
+    [
+    "TTL",
+    "^64$",
+],
+    [
+    "WINDOW",
+    "^64240$",
+],
+    [
+    "DF",
+    "^1$",
+],
+    [
+    "OPT",
+    "^MSTNW$",
+],
+    [
+    "TS",
+    "^1$",
+],
+]
+cpe = ["cpe:/o:canonical:ubuntu_linux:22.04"]
+
+[[signatures]]
+name = "Ubuntu 20.04 LTS"
+accuracy = 91
+tests = [
+    [
+    "TTL",
+    "^64$",
+],
+    [
+    "WINDOW",
+    "^64240$",
+],
+    [
+    "DF",
+    "^1$",
+],
+    [
+    "OPT",
+    "^MSTNW$",
+],
+]
+cpe = ["cpe:/o:canonical:ubuntu_linux:20.04"]
+
+[[signatures]]
+name = "Debian 12 (bookworm)"
+accuracy = 92
+tests = [
+    [
+    "TTL",
+    "^64$",
+],
+    [
+    "WINDOW",
+    "^64860$",
+],
+    [
+    "DF",
+    "^1$",
+],
+    [
+    "OPT",
+    "^MSTNW$",
+],
+]
+cpe = ["cpe:/o:debian:debian_linux:12"]
+
+[[signatures]]
+name = "Debian 11 (bullseye)"
+accuracy = 91
+tests = [
+    [
+    "TTL",
+    "^64$",
+],
+    [
+    "WINDOW",
+    "^64240$",
+],
+    [
+    "DF",
+    "^1$",
+],
+    [
+    "MSS",
+    "^1460$",
+],
+    [
+    "OPT",
+    "^MSTNW$",
+],
+]
+cpe = ["cpe:/o:debian:debian_linux:11"]
+
+[[signatures]]
+name = "Debian 10 (buster)"
+accuracy = 89
+tests = [
+    [
+    "TTL",
+    "^64$",
+],
+    [
+    "WINDOW",
+    "^29200$",
+],
+    [
+    "DF",
+    "^1$",
+],
+    [
+    "OPT",
+    "^MSTNW$",
+],
+]
+cpe = ["cpe:/o:debian:debian_linux:10"]
+
+[[signatures]]
+name = "RHEL 9 / Rocky Linux 9"
+accuracy = 92
+tests = [
+    [
+    "TTL",
+    "^64$",
+],
+    [
+    "WINDOW",
+    "^64240$",
+],
+    [
+    "DF",
+    "^1$",
+],
+    [
+    "OPT",
+    "^MSTNW$",
+],
+    [
+    "TS",
+    "^1$",
+],
+]
+cpe = ["cpe:/o:redhat:enterprise_linux:9"]
+
+[[signatures]]
+name = "RHEL 8 / CentOS Stream 8"
 accuracy = 90
+tests = [
+    [
+    "TTL",
+    "^64$",
+],
+    [
+    "WINDOW",
+    "^29200$",
+],
+    [
+    "DF",
+    "^1$",
+],
+    [
+    "OPT",
+    "^MSTNW$",
+],
+]
+cpe = ["cpe:/o:redhat:enterprise_linux:8"]
+
+[[signatures]]
+name = "RHEL 7 / CentOS 7"
+accuracy = 88
+tests = [
+    [
+    "TTL",
+    "^64$",
+],
+    [
+    "WINDOW",
+    "^14600$",
+],
+    [
+    "DF",
+    "^1$",
+],
+    [
+    "MSS",
+    "^1460$",
+],
+    [
+    "OPT",
+    "^MSTNW$",
+],
+]
+cpe = ["cpe:/o:redhat:enterprise_linux:7"]
+
+[[signatures]]
+name = "Fedora 38-40"
+accuracy = 92
+tests = [
+    [
+    "TTL",
+    "^64$",
+],
+    [
+    "WINDOW",
+    "^64860$",
+],
+    [
+    "DF",
+    "^1$",
+],
+    [
+    "OPT",
+    "^MSTNW$",
+],
+]
+cpe = ["cpe:/o:fedoraproject:fedora:40"]
+
+[[signatures]]
+name = "Amazon Linux 2023"
+accuracy = 90
+tests = [
+    [
+    "TTL",
+    "^64$",
+],
+    [
+    "WINDOW",
+    "^64240$",
+],
+    [
+    "DF",
+    "^1$",
+],
+    [
+    "OPT",
+    "^MSTNW$",
+],
+]
+cpe = ["cpe:/o:amazon:amazon_linux:2023"]
+
+[[signatures]]
+name = "Alpine Linux 3.18-3.20"
+accuracy = 88
+tests = [
+    [
+    "TTL",
+    "^64$",
+],
+    [
+    "WINDOW",
+    "^64240$",
+],
+    [
+    "DF",
+    "^1$",
+],
+    [
+    "MSS",
+    "^1460$",
+],
+    [
+    "OPT",
+    "^MSTNW$",
+],
+]
+cpe = ["cpe:/o:alpinelinux:alpine_linux:3.20"]
+
+[[signatures]]
+name = "SUSE Linux Enterprise 15"
+accuracy = 89
+tests = [
+    [
+    "TTL",
+    "^64$",
+],
+    [
+    "WINDOW",
+    "^64240$",
+],
+    [
+    "DF",
+    "^1$",
+],
+    [
+    "OPT",
+    "^MSTNW$",
+],
+]
+cpe = ["cpe:/o:suse:suse_linux_enterprise_server:15"]
+
+[[signatures]]
+name = "Android 13-14 (Linux 5.15)"
+accuracy = 86
+tests = [
+    [
+    "TTL",
+    "^64$",
+],
+    [
+    "WINDOW",
+    "^65535$",
+],
+    [
+    "DF",
+    "^1$",
+],
+    [
+    "MSS",
+    "^1460$",
+],
+    [
+    "OPT",
+    "^MSTNW$",
+],
+    [
+    "TS",
+    "^1$",
+],
+]
+cpe = ["cpe:/o:google:android:14"]
+
+[[signatures]]
+name = "Android 11-12 (Linux 5.4)"
+accuracy = 85
+tests = [
+    [
+    "TTL",
+    "^64$",
+],
+    [
+    "WINDOW",
+    "^65535$",
+],
+    [
+    "DF",
+    "^1$",
+],
+    [
+    "MSS",
+    "^1460$",
+],
+    [
+    "OPT",
+    "^MSTNW$",
+],
+]
+cpe = ["cpe:/o:google:android:12"]
+
+[[signatures]]
+name = "Android 9-10 (Linux 4.9)"
+accuracy = 84
+tests = [
+    [
+    "TTL",
+    "^64$",
+],
+    [
+    "WINDOW",
+    "^65535$",
+],
+    [
+    "DF",
+    "^1$",
+],
+    [
+    "MSS",
+    "^1460$",
+],
+    [
+    "IPID",
+    "^0$",
+],
+]
+cpe = ["cpe:/o:google:android:10"]
+
+[[signatures]]
+name = "Windows 11 23H2"
+accuracy = 96
+tests = [
+    [
+    "TTL",
+    "^128$",
+],
+    [
+    "WINDOW",
+    "^65535$",
+],
+    [
+    "DF",
+    "^1$",
+],
+    [
+    "MSS",
+    "^1460$",
+],
+    [
+    "OPT",
+    "^MNWNNS$",
+],
+    [
+    "TS",
+    "^0$",
+],
+]
+cpe = ["cpe:/o:microsoft:windows_11:23h2"]
+
+[[signatures]]
+name = "Windows 11 22H2"
+accuracy = 95
+tests = [
+    [
+    "TTL",
+    "^128$",
+],
+    [
+    "WINDOW",
+    "^65535$",
+],
+    [
+    "DF",
+    "^1$",
+],
+    [
+    "MSS",
+    "^1460$",
+],
+    [
+    "OPT",
+    "^MNWNNS$",
+],
+]
+cpe = ["cpe:/o:microsoft:windows_11:22h2"]
+
+[[signatures]]
+name = "Windows 10 21H2-22H2"
+accuracy = 94
+tests = [
+    [
+    "TTL",
+    "^128$",
+],
+    [
+    "WINDOW",
+    "^64240$",
+],
+    [
+    "DF",
+    "^1$",
+],
+    [
+    "MSS",
+    "^1460$",
+],
+    [
+    "OPT",
+    "^MNWNNS$",
+],
+    [
+    "TS",
+    "^0$",
+],
+]
+cpe = ["cpe:/o:microsoft:windows_10:22h2"]
+
+[[signatures]]
+name = "Windows 10 1909-20H2"
+accuracy = 92
+tests = [
+    [
+    "TTL",
+    "^128$",
+],
+    [
+    "WINDOW",
+    "^8192$",
+],
+    [
+    "DF",
+    "^1$",
+],
+    [
+    "MSS",
+    "^1460$",
+],
+    [
+    "OPT",
+    "^MNWNNS$",
+],
+]
+cpe = ["cpe:/o:microsoft:windows_10:20h2"]
+
+[[signatures]]
+name = "Windows 8.1"
+accuracy = 90
+tests = [
+    [
+    "TTL",
+    "^128$",
+],
+    [
+    "WINDOW",
+    "^8192$",
+],
+    [
+    "DF",
+    "^1$",
+],
+    [
+    "MSS",
+    "^1460$",
+],
+    [
+    "OPT",
+    "^MNWNNS$",
+],
+]
+cpe = ["cpe:/o:microsoft:windows_8.1"]
+
+[[signatures]]
+name = "Windows 7 SP1"
+accuracy = 90
+tests = [
+    [
+    "TTL",
+    "^128$",
+],
+    [
+    "WINDOW",
+    "^16384$",
+],
+    [
+    "DF",
+    "^1$",
+],
+    [
+    "MSS",
+    "^1460$",
+],
+    [
+    "OPT",
+    "^MNWNNS$",
+],
+    [
+    "TS",
+    "^0$",
+],
+]
+cpe = ["cpe:/o:microsoft:windows_7:sp1"]
+
+[[signatures]]
+name = "Windows 7 (RTM)"
+accuracy = 87
+tests = [
+    [
+    "TTL",
+    "^128$",
+],
+    [
+    "WINDOW",
+    "^8192$",
+],
+    [
+    "DF",
+    "^1$",
+],
+    [
+    "OPT",
+    "^MNWNNS$",
+],
+]
+cpe = ["cpe:/o:microsoft:windows_7"]
+
+[[signatures]]
+name = "Windows XP SP3"
+accuracy = 79
+tests = [
+    [
+    "TTL",
+    "^128$",
+],
+    [
+    "WINDOW",
+    "^65535$",
+],
+    [
+    "DF",
+    "^1$",
+],
+    [
+    "OPT",
+    "^MNWNN$",
+],
+]
+cpe = ["cpe:/o:microsoft:windows_xp:sp3"]
+
+[[signatures]]
+name = "Windows 2000"
+accuracy = 72
+tests = [
+    [
+    "TTL",
+    "^128$",
+],
+    [
+    "WINDOW",
+    "^16384$",
+],
+    [
+    "DF",
+    "^1$",
+],
+    [
+    "OPT",
+    "^MN$",
+],
+]
+cpe = ["cpe:/o:microsoft:windows_2000"]
+
+[[signatures]]
+name = "Windows Server 2022"
+accuracy = 95
+tests = [
+    [
+    "TTL",
+    "^128$",
+],
+    [
+    "WINDOW",
+    "^65535$",
+],
+    [
+    "DF",
+    "^1$",
+],
+    [
+    "MSS",
+    "^1460$",
+],
+    [
+    "OPT",
+    "^MNWNNS$",
+],
+]
+cpe = ["cpe:/o:microsoft:windows_server:2022"]
+
+[[signatures]]
+name = "Windows Server 2019"
+accuracy = 94
+tests = [
+    [
+    "TTL",
+    "^128$",
+],
+    [
+    "WINDOW",
+    "^64240$",
+],
+    [
+    "DF",
+    "^1$",
+],
+    [
+    "MSS",
+    "^1460$",
+],
+    [
+    "OPT",
+    "^MNWNNS$",
+],
+]
+cpe = ["cpe:/o:microsoft:windows_server:2019"]
+
+[[signatures]]
+name = "Windows Server 2016"
+accuracy = 92
+tests = [
+    [
+    "TTL",
+    "^128$",
+],
+    [
+    "WINDOW",
+    "^8192$",
+],
+    [
+    "DF",
+    "^1$",
+],
+    [
+    "OPT",
+    "^MNWNNS$",
+],
+]
+cpe = ["cpe:/o:microsoft:windows_server:2016"]
+
+[[signatures]]
+name = "Windows Server 2012 R2"
+accuracy = 90
+tests = [
+    [
+    "TTL",
+    "^128$",
+],
+    [
+    "WINDOW",
+    "^8192$",
+],
+    [
+    "DF",
+    "^1$",
+],
+    [
+    "OPT",
+    "^MNWNNS$",
+],
+    [
+    "TS",
+    "^0$",
+],
+]
+cpe = ["cpe:/o:microsoft:windows_server:2012r2"]
+
+[[signatures]]
+name = "Windows Server 2008 R2"
+accuracy = 87
+tests = [
+    [
+    "TTL",
+    "^128$",
+],
+    [
+    "WINDOW",
+    "^8192$",
+],
+    [
+    "DF",
+    "^1$",
+],
+    [
+    "OPT",
+    "^MNWNNS$",
+],
+]
+cpe = ["cpe:/o:microsoft:windows_server:2008r2"]
+
+[[signatures]]
+name = "FreeBSD 14.x"
+accuracy = 89
+tests = [
+    [
+    "TTL",
+    "^64$",
+],
+    [
+    "WINDOW",
+    "^65535$",
+],
+    [
+    "DF",
+    "^1$",
+],
+    [
+    "MSS",
+    "^1460$",
+],
+    [
+    "OPT",
+    "^MSTNW$",
+],
+    [
+    "TS",
+    "^1$",
+],
+]
+cpe = ["cpe:/o:freebsd:freebsd:14"]
+
+[[signatures]]
+name = "FreeBSD 13.x"
+accuracy = 88
+tests = [
+    [
+    "TTL",
+    "^64$",
+],
+    [
+    "WINDOW",
+    "^65535$",
+],
+    [
+    "DF",
+    "^1$",
+],
+    [
+    "MSS",
+    "^1460$",
+],
+    [
+    "OPT",
+    "^MSTNW$",
+],
+]
+cpe = ["cpe:/o:freebsd:freebsd:13"]
+
+[[signatures]]
+name = "FreeBSD 12.x"
+accuracy = 86
+tests = [
+    [
+    "TTL",
+    "^64$",
+],
+    [
+    "WINDOW",
+    "^65535$",
+],
+    [
+    "DF",
+    "^1$",
+],
+    [
+    "OPT",
+    "^MSTNW$",
+],
+]
+cpe = ["cpe:/o:freebsd:freebsd:12"]
+
+[[signatures]]
+name = "FreeBSD 11.x"
+accuracy = 84
+tests = [
+    [
+    "TTL",
+    "^64$",
+],
+    [
+    "WINDOW",
+    "^65535$",
+],
+    [
+    "DF",
+    "^1$",
+],
+    [
+    "MSS",
+    "^1460$",
+],
+    [
+    "OPT",
+    "^MSTNW$",
+],
+]
+cpe = ["cpe:/o:freebsd:freebsd:11"]
+
+[[signatures]]
+name = "OpenBSD 7.x"
+accuracy = 84
+tests = [
+    [
+    "TTL",
+    "^64$",
+],
+    [
+    "WINDOW",
+    "^16384$",
+],
+    [
+    "DF",
+    "^1$",
+],
+    [
+    "MSS",
+    "^1460$",
+],
+    [
+    "OPT",
+    "^MSTNW$",
+],
+]
+cpe = ["cpe:/o:openbsd:openbsd:7"]
+
+[[signatures]]
+name = "OpenBSD 6.x"
+accuracy = 82
+tests = [
+    [
+    "TTL",
+    "^64$",
+],
+    [
+    "WINDOW",
+    "^16384$",
+],
+    [
+    "DF",
+    "^1$",
+],
+    [
+    "OPT",
+    "^MSTNW$",
+],
+]
+cpe = ["cpe:/o:openbsd:openbsd:6"]
+
+[[signatures]]
+name = "NetBSD 10.x"
+accuracy = 81
+tests = [
+    [
+    "TTL",
+    "^64$",
+],
+    [
+    "WINDOW",
+    "^32768$",
+],
+    [
+    "DF",
+    "^1$",
+],
+    [
+    "MSS",
+    "^1460$",
+],
+    [
+    "OPT",
+    "^MSTNW$",
+],
+]
+cpe = ["cpe:/o:netbsd:netbsd:10"]
+
+[[signatures]]
+name = "NetBSD 9.x"
+accuracy = 80
+tests = [
+    [
+    "TTL",
+    "^64$",
+],
+    [
+    "WINDOW",
+    "^32768$",
+],
+    [
+    "DF",
+    "^1$",
+],
+    [
+    "OPT",
+    "^MSTNW$",
+],
+]
+cpe = ["cpe:/o:netbsd:netbsd:9"]
+
+[[signatures]]
+name = "DragonFly BSD 6.x"
+accuracy = 74
+tests = [
+    [
+    "TTL",
+    "^64$",
+],
+    [
+    "WINDOW",
+    "^65535$",
+],
+    [
+    "DF",
+    "^1$",
+],
+    [
+    "MSS",
+    "^1460$",
+],
+    [
+    "OPT",
+    "^MSTNW$",
+],
+]
+cpe = ["cpe:/o:dragonflybsd:dragonfly:6"]
+
+[[signatures]]
+name = "macOS 14 Sonoma"
+accuracy = 89
+tests = [
+    [
+    "TTL",
+    "^64$",
+],
+    [
+    "WINDOW",
+    "^65535$",
+],
+    [
+    "DF",
+    "^1$",
+],
+    [
+    "MSS",
+    "^1460$",
+],
+    [
+    "OPT",
+    "^MSTNW$",
+],
+    [
+    "TS",
+    "^1$",
+],
+]
+cpe = ["cpe:/o:apple:macos:14"]
+
+[[signatures]]
+name = "macOS 13 Ventura"
+accuracy = 88
+tests = [
+    [
+    "TTL",
+    "^64$",
+],
+    [
+    "WINDOW",
+    "^65535$",
+],
+    [
+    "DF",
+    "^1$",
+],
+    [
+    "MSS",
+    "^1460$",
+],
+    [
+    "OPT",
+    "^MSTNW$",
+],
+]
+cpe = ["cpe:/o:apple:macos:13"]
+
+[[signatures]]
+name = "macOS 12 Monterey"
+accuracy = 87
+tests = [
+    [
+    "TTL",
+    "^64$",
+],
+    [
+    "WINDOW",
+    "^65535$",
+],
+    [
+    "DF",
+    "^1$",
+],
+    [
+    "OPT",
+    "^MSTNW$",
+],
+]
+cpe = ["cpe:/o:apple:macos:12"]
+
+[[signatures]]
+name = "macOS 11 Big Sur"
+accuracy = 85
+tests = [
+    [
+    "TTL",
+    "^64$",
+],
+    [
+    "WINDOW",
+    "^65535$",
+],
+    [
+    "DF",
+    "^1$",
+],
+    [
+    "MSS",
+    "^1460$",
+],
+    [
+    "OPT",
+    "^MSTNW$",
+],
+]
+cpe = ["cpe:/o:apple:macos:11"]
+
+[[signatures]]
+name = "macOS 10.15 Catalina"
+accuracy = 84
+tests = [
+    [
+    "TTL",
+    "^64$",
+],
+    [
+    "WINDOW",
+    "^65535$",
+],
+    [
+    "DF",
+    "^1$",
+],
+    [
+    "OPT",
+    "^MSTNW$",
+],
+    [
+    "TS",
+    "^1$",
+],
+]
+cpe = ["cpe:/o:apple:macos:10.15"]
+
+[[signatures]]
+name = "iOS 17 (Darwin 23)"
+accuracy = 82
+tests = [
+    [
+    "TTL",
+    "^64$",
+],
+    [
+    "WINDOW",
+    "^65535$",
+],
+    [
+    "DF",
+    "^1$",
+],
+    [
+    "OPT",
+    "^MSTNW$",
+],
+    [
+    "TS",
+    "^1$",
+],
+]
+cpe = ["cpe:/o:apple:iphone_os:17"]
+
+[[signatures]]
+name = "iOS 16 (Darwin 22)"
+accuracy = 81
+tests = [
+    [
+    "TTL",
+    "^64$",
+],
+    [
+    "WINDOW",
+    "^65535$",
+],
+    [
+    "DF",
+    "^1$",
+],
+    [
+    "OPT",
+    "^MSTNW$",
+],
+]
+cpe = ["cpe:/o:apple:iphone_os:16"]
+
+[[signatures]]
+name = "Solaris 11.4"
+accuracy = 82
+tests = [
+    [
+    "TTL",
+    "^255$",
+],
+    [
+    "WINDOW",
+    "^49640$",
+],
+    [
+    "DF",
+    "^1$",
+],
+    [
+    "MSS",
+    "^1460$",
+],
+    [
+    "OPT",
+    "^MN$",
+],
+]
+cpe = ["cpe:/o:oracle:solaris:11.4"]
+
+[[signatures]]
+name = "Solaris 10"
+accuracy = 80
+tests = [
+    [
+    "TTL",
+    "^255$",
+],
+    [
+    "WINDOW",
+    "^49640$",
+],
+    [
+    "DF",
+    "^1$",
+],
+    [
+    "OPT",
+    "^MN$",
+],
+]
+cpe = ["cpe:/o:oracle:solaris:10"]
+
+[[signatures]]
+name = "illumos (OpenIndiana)"
+accuracy = 78
+tests = [
+    [
+    "TTL",
+    "^255$",
+],
+    [
+    "WINDOW",
+    "^49640$",
+],
+    [
+    "DF",
+    "^1$",
+],
+    [
+    "MSS",
+    "^1460$",
+],
+    [
+    "OPT",
+    "^M$",
+],
+]
+cpe = ["cpe:/o:illumos:illumos"]
+
+[[signatures]]
+name = "AIX 7.x"
+accuracy = 74
+tests = [
+    [
+    "TTL",
+    "^60$",
+],
+    [
+    "WINDOW",
+    "^16384$",
+],
+    [
+    "DF",
+    "^0$",
+],
+    [
+    "MSS",
+    "^536$",
+],
+    [
+    "OPT",
+    "^M$",
+],
+]
+cpe = ["cpe:/o:ibm:aix:7"]
+
+[[signatures]]
+name = "HP-UX 11i"
+accuracy = 72
+tests = [
+    [
+    "TTL",
+    "^255$",
+],
+    [
+    "WINDOW",
+    "^32768$",
+],
+    [
+    "DF",
+    "^0$",
+],
+    [
+    "OPT",
+    "^M$",
+],
+]
+cpe = ["cpe:/o:hp:hp-ux:11"]
+
+[[signatures]]
+name = "Cisco IOS 15.x"
+accuracy = 84
+tests = [
+    [
+    "TTL",
+    "^255$",
+],
+    [
+    "WINDOW",
+    "^4128$",
+],
+    [
+    "DF",
+    "^0$",
+],
+    [
+    "MSS",
+    "^536$",
+],
+]
+cpe = ["cpe:/o:cisco:ios:15"]
+
+[[signatures]]
+name = "Cisco IOS XE 17.x"
+accuracy = 82
+tests = [
+    [
+    "TTL",
+    "^255$",
+],
+    [
+    "WINDOW",
+    "^4128$",
+],
+    [
+    "DF",
+    "^0$",
+],
+    [
+    "OPT",
+    "^M$",
+],
+]
+cpe = ["cpe:/o:cisco:ios_xe:17"]
+
+[[signatures]]
+name = "Cisco NX-OS 9.x"
+accuracy = 80
+tests = [
+    [
+    "TTL",
+    "^255$",
+],
+    [
+    "WINDOW",
+    "^8192$",
+],
+    [
+    "DF",
+    "^0$",
+],
+    [
+    "MSS",
+    "^536$",
+],
+]
+cpe = ["cpe:/o:cisco:nx-os:9"]
+
+[[signatures]]
+name = "Juniper Junos 21+"
+accuracy = 78
+tests = [
+    [
+    "TTL",
+    "^64$",
+],
+    [
+    "WINDOW",
+    "^16384$",
+],
+    [
+    "DF",
+    "^0$",
+],
+    [
+    "MSS",
+    "^536$",
+],
+]
+cpe = ["cpe:/o:juniper:junos:21"]
+
+[[signatures]]
+name = "Huawei VRP"
+accuracy = 76
+tests = [
+    [
+    "TTL",
+    "^255$",
+],
+    [
+    "WINDOW",
+    "^8192$",
+],
+    [
+    "DF",
+    "^0$",
+],
+    [
+    "MSS",
+    "^536$",
+],
+]
+cpe = ["cpe:/o:huawei:versatile_routing_platform"]
+
+[[signatures]]
+name = "MikroTik RouterOS 7"
+accuracy = 72
+tests = [
+    [
+    "TTL",
+    "^64$",
+],
+    [
+    "WINDOW",
+    "^65535$",
+],
+    [
+    "DF",
+    "^0$",
+],
+    [
+    "MSS",
+    "^1460$",
+],
+]
+cpe = ["cpe:/o:mikrotik:routeros:7"]
+
+[[signatures]]
+name = "Fortinet FortiOS 7"
+accuracy = 74
+tests = [
+    [
+    "TTL",
+    "^64$",
+],
+    [
+    "WINDOW",
+    "^16384$",
+],
+    [
+    "DF",
+    "^0$",
+],
+    [
+    "MSS",
+    "^1460$",
+],
+]
+cpe = ["cpe:/o:fortinet:fortios:7"]
+
+[[signatures]]
+name = "Palo Alto PAN-OS 11"
+accuracy = 75
+tests = [
+    [
+    "TTL",
+    "^64$",
+],
+    [
+    "WINDOW",
+    "^16384$",
+],
+    [
+    "DF",
+    "^0$",
+],
+    [
+    "OPT",
+    "^M$",
+],
+]
+cpe = ["cpe:/o:paloaltonetworks:pan-os:11"]
+
+[[signatures]]
+name = "HP JetDirect printer"
+accuracy = 70
+tests = [
+    [
+    "RESP",
+    "^TCP$",
+],
+    [
+    "TTL",
+    "^64$",
+],
+    [
+    "WINDOW",
+    "^8192$",
+],
+    [
+    "DF",
+    "^0$",
+],
+    [
+    "OPT",
+    "^M$",
+],
+]
+cpe = ["cpe:/h:hp:jetdirect"]
+
+[[signatures]]
+name = "Lexmark printer"
+accuracy = 68
+tests = [
+    [
+    "TTL",
+    "^64$",
+],
+    [
+    "WINDOW",
+    "^8192$",
+],
+    [
+    "DF",
+    "^0$",
+],
+    [
+    "MSS",
+    "^1460$",
+],
+]
+cpe = ["cpe:/h:lexmark:printer"]
+
+[[signatures]]
+name = "Axis IP camera"
+accuracy = 66
+tests = [
+    [
+    "TTL",
+    "^64$",
+],
+    [
+    "WINDOW",
+    "^8192$",
+],
+    [
+    "DF",
+    "^0$",
+],
+    [
+    "OPT",
+    "^M$",
+],
+]
+cpe = ["cpe:/h:axis:network_camera"]
+
+[[signatures]]
+name = "Siemens SIMATIC S7"
+accuracy = 70
+tests = [
+    [
+    "TTL",
+    "^64$",
+],
+    [
+    "WINDOW",
+    "^8192$",
+],
+    [
+    "DF",
+    "^0$",
+],
+    [
+    "MSS",
+    "^536$",
+],
+]
+cpe = ["cpe:/h:siemens:simatic_s7"]
+
+[[signatures]]
+name = "VMware ESXi 7-8"
+accuracy = 78
+tests = [
+    [
+    "TTL",
+    "^64$",
+],
+    [
+    "WINDOW",
+    "^65535$",
+],
+    [
+    "DF",
+    "^1$",
+],
+    [
+    "OPT",
+    "^MSTNW$",
+],
+]
+cpe = ["cpe:/o:vmware:esxi:8"]
+
+[[signatures]]
+name = "Synology DSM 7"
+accuracy = 74
+tests = [
+    [
+    "TTL",
+    "^64$",
+],
+    [
+    "WINDOW",
+    "^64240$",
+],
+    [
+    "DF",
+    "^1$",
+],
+    [
+    "OPT",
+    "^MSTNW$",
+],
+]
+cpe = ["cpe:/o:synology:diskstation_manager:7"]
+
+[[signatures]]
+name = "QNAP QTS 5"
+accuracy = 73
+tests = [
+    [
+    "TTL",
+    "^64$",
+],
+    [
+    "WINDOW",
+    "^64240$",
+],
+    [
+    "DF",
+    "^1$",
+],
+    [
+    "MSS",
+    "^1460$",
+],
+    [
+    "OPT",
+    "^MSTNW$",
+],
+]
+cpe = ["cpe:/o:qnap:qts:5"]
+
+[[signatures]]
+name = "Raspberry Pi OS (Linux 6.x)"
+accuracy = 90
+tests = [
+    [
+    "TTL",
+    "^64$",
+],
+    [
+    "WINDOW",
+    "^64240$",
+],
+    [
+    "DF",
+    "^1$",
+],
+    [
+    "MSS",
+    "^1460$",
+],
+    [
+    "OPT",
+    "^MSTNW$",
+],
+    [
+    "TS",
+    "^1$",
+],
+]
+cpe = ["cpe:/o:raspberry_pi:raspberry_pi_os"]
+
+[[signatures]]
+name = "Generic Linux"
+accuracy = 65
+tests = [
+    [
+    "TTL",
+    "^64$",
+],
+    [
+    "WINDOW",
+    "^(64240|64860|65535|29200|5840)$",
+],
+]
+cpe = ["cpe:/o:linux:linux_kernel"]
+
+[[signatures]]
+name = "Generic Windows"
+accuracy = 64
 tests = [
     [
     "TTL",
@@ -38,37 +1994,67 @@ tests = [
 ],
     [
     "WINDOW",
-    "^(64240|65535|8192)$",
+    "^(64240|65535|8192|16384)$",
 ],
 ]
-cpe = ["cpe:/o:microsoft:windows:10"]
+cpe = ["cpe:/o:microsoft:windows"]
 
 [[signatures]]
-name = "FreeBSD 13+"
-accuracy = 85
+name = "Generic BSD"
+accuracy = 62
 tests = [
     [
     "TTL",
-    "^6[0-4]$",
+    "^64$",
+],
+    [
+    "WINDOW",
+    "^(65535|16384|32768)$",
+],
+]
+cpe = ["cpe:/o:bsd:bsd"]
+
+[[signatures]]
+name = "Generic macOS"
+accuracy = 62
+tests = [
+    [
+    "TTL",
+    "^64$",
 ],
     [
     "WINDOW",
     "^65535$",
 ],
 ]
-cpe = ["cpe:/o:freebsd:freebsd:13"]
+cpe = ["cpe:/o:apple:macos"]
 
 [[signatures]]
-name = "macOS 13+"
-accuracy = 80
+name = "Generic network appliance"
+accuracy = 60
 tests = [
     [
     "TTL",
-    "^6[0-4]$",
+    "^255$",
 ],
     [
     "WINDOW",
-    "^(65535|65536)$",
+    "^(4128|8192|16384)$",
 ],
 ]
-cpe = ["cpe:/o:apple:macos:13"]
+cpe = ["cpe:/h:network:appliance"]
+
+[[signatures]]
+name = "Generic embedded device"
+accuracy = 60
+tests = [
+    [
+    "TTL",
+    "^64$",
+],
+    [
+    "WINDOW",
+    "^(8192|16384)$",
+],
+]
+cpe = ["cpe:/h:embedded:device"]

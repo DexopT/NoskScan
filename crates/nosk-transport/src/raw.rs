@@ -4,6 +4,12 @@
 //! and writes them through a raw `IPPROTO_RAW` socket. It does not require a
 //! layer-2 interface and therefore reports `l2 = false`; ARP discovery is not
 //! available through this backend.
+//!
+//! SCTP and raw IP-protocol probes carry their transport bytes verbatim in
+//! [`OutboundPacket::payload`]; the backend only writes the IPv4 header around
+//! them. Receiving needs one `SOCK_RAW` socket per IP protocol of interest, so
+//! [`RawTransport::open_for`] lets the engine request SCTP (132) and the
+//! IP-protocol set in addition to the always-open ICMP/TCP/UDP receivers.
 
 use std::mem::size_of;
 use std::net::{IpAddr, Ipv4Addr};
@@ -24,16 +30,29 @@ const IP_HDRINCL_VALUE: libc::c_int = 3;
 /// A raw IPv4 transport backed by `SOCK_RAW` sockets.
 pub struct RawTransport {
     send_fd: libc::c_int,
-    tcp_fd: libc::c_int,
-    udp_fd: libc::c_int,
-    icmp_fd: libc::c_int,
+    recv_fds: Vec<(libc::c_int, u8)>,
     source: Ipv4Addr,
     next_id: AtomicU16,
 }
 
 impl RawTransport {
     /// Open the raw sockets required for packet scanning.
+    ///
+    /// The receive set covers ICMP (including the errors that correlate UDP,
+    /// SCTP, and IP-protocol probes), TCP, and UDP. Use
+    /// [`RawTransport::open_for`] to add the SCTP and IP-protocol receivers.
     pub fn open(interface: &Interface) -> Result<Self> {
+        Self::open_for(interface, &[])
+    }
+
+    /// Open the raw sockets required to scan `extra_protocols`.
+    ///
+    /// `extra_protocols` lists raw IP protocol numbers that need a receive
+    /// socket in addition to ICMP, TCP, and UDP. Duplicates, including protocol
+    /// numbers 1, 6, and 17, are ignored. Failing to open one of the requested
+    /// receivers is an explicit [`Error::TransportUnavailable`]: the probe would
+    /// otherwise silently degrade to `filtered`.
+    pub fn open_for(interface: &Interface, extra_protocols: &[u8]) -> Result<Self> {
         if !is_privileged() {
             return Err(Error::Privilege(
                 "raw transport",
@@ -45,35 +64,66 @@ impl RawTransport {
             .ok_or_else(|| Error::TransportUnavailable("interface has no IPv4 address".into()))?;
         let send_fd = open_socket(libc::IPPROTO_RAW)?;
         set_int(send_fd, libc::IPPROTO_IP, IP_HDRINCL_VALUE, 1)?;
-        let tcp_fd = open_socket(libc::IPPROTO_TCP)?;
-        let udp_fd = open_socket(libc::IPPROTO_UDP)?;
-        let icmp_fd = open_socket(libc::IPPROTO_ICMP)?;
-        for fd in [send_fd, tcp_fd, udp_fd, icmp_fd] {
+        let _ = set_int(send_fd, libc::SOL_SOCKET, libc::SO_RCVBUF, 4 * 1024 * 1024);
+        if let Err(err) = bind_to_interface(send_fd, interface) {
+            // Interface binding is a best-effort hardening step: without it
+            // the sockets still work, they just see every interface.
+            tracing::warn!(
+                interface = %interface.name,
+                error = %err,
+                "failed to bind raw socket to interface"
+            );
+        }
+        let protocols = receiver_protocols(extra_protocols);
+        let mut recv_fds = Vec::with_capacity(protocols.len());
+        for number in protocols {
+            let fd = open_socket(libc::c_int::from(number)).map_err(|err| {
+                Error::TransportUnavailable(format!(
+                    "raw receiver for IP protocol {number} is unavailable: {err}"
+                ))
+            })?;
             let _ = set_int(fd, libc::SOL_SOCKET, libc::SO_RCVBUF, 4 * 1024 * 1024);
             if let Err(err) = bind_to_interface(fd, interface) {
-                // Interface binding is a best-effort hardening step: without it
-                // the sockets still work, they just see every interface.
                 tracing::warn!(
                     interface = %interface.name,
+                    protocol = number,
                     error = %err,
                     "failed to bind raw socket to interface"
                 );
             }
+            recv_fds.push((fd, number));
         }
         Ok(Self {
             send_fd,
-            tcp_fd,
-            udp_fd,
-            icmp_fd,
+            recv_fds,
             source,
             next_id: AtomicU16::new(1),
         })
     }
 }
 
+/// The IP protocol numbers a raw transport listens on.
+///
+/// ICMP is always included because destination-unreachable messages correlate
+/// UDP, SCTP, and IP-protocol probes; TCP and UDP keep the legacy TCP sweep
+/// working. `extra` adds SCTP (132) and the `-s ip-proto` set, deduplicated.
+fn receiver_protocols(extra: &[u8]) -> Vec<u8> {
+    let mut protocols = vec![
+        libc::IPPROTO_ICMP as u8,
+        libc::IPPROTO_TCP as u8,
+        libc::IPPROTO_UDP as u8,
+    ];
+    for number in extra {
+        if !protocols.contains(number) {
+            protocols.push(*number);
+        }
+    }
+    protocols
+}
+
 impl Drop for RawTransport {
     fn drop(&mut self) {
-        for fd in [self.send_fd, self.tcp_fd, self.udp_fd, self.icmp_fd] {
+        for fd in std::iter::once(self.send_fd).chain(self.recv_fds.iter().map(|(fd, _)| *fd)) {
             if fd >= 0 {
                 // SAFETY: the descriptor is owned by this struct and is closed once.
                 unsafe { libc::close(fd) };
@@ -127,12 +177,7 @@ impl Transport for RawTransport {
     }
 
     fn recv_batch<'a>(&'a self, buf: &'a mut [u8], timeout: Duration) -> Result<Vec<&'a [u8]>> {
-        recv_raw(
-            &[(self.tcp_fd, 6u8), (self.udp_fd, 17u8), (self.icmp_fd, 1u8)],
-            buf,
-            timeout,
-            self.source,
-        )
+        recv_raw(&self.recv_fds, buf, timeout, self.source)
     }
 
     fn name(&self) -> &'static str {
@@ -326,7 +371,8 @@ pub(crate) fn build_ipv4(
             pkt.tcp_seq.unwrap_or(0x1234_5678),
             pkt.tcp_ack.unwrap_or(0),
             pkt.tcp_flags,
-            64_240,
+            pkt.tcp_window.unwrap_or(64_240),
+            &pkt.tcp_options,
             payload,
         ),
         Protocol::Udp => build_udp(src, dst, src_port, dst_port, payload),
@@ -342,10 +388,11 @@ pub(crate) fn build_ipv4(
             "probe exceeds the maximum IPv4 packet size".into(),
         ));
     }
+    let df_flag = if pkt.df == Some(true) { 0x4000u16 } else { 0 };
     let mtu = pkt.fragment_mtu.unwrap_or(u16::MAX).max(28) as usize;
     if total <= mtu || pkt.fragment_mtu.is_none() {
         return Ok(vec![ipv4_packet(
-            src, dst, protocol, ttl, tos, id, 0, &segment,
+            src, dst, protocol, ttl, tos, id, df_flag, &segment,
         )]);
     }
     let chunk_size = ((mtu - 20) / 8).max(1) * 8;
@@ -354,6 +401,7 @@ pub(crate) fn build_ipv4(
     while offset < segment.len() {
         let end = (offset + chunk_size).min(segment.len());
         let more = end < segment.len();
+        // DF is incompatible with fragmentation; MF/DF are mutually exclusive.
         let flags = if more { 0x2000u16 } else { 0 };
         let fragment_offset = (offset / 8) as u16;
         fragments.push(ipv4_packet(
@@ -414,17 +462,25 @@ fn build_tcp(
     ack: u32,
     flags: TcpFlags,
     window: u16,
+    options: &[u8],
     payload: &[u8],
 ) -> Vec<u8> {
-    let mut tcp = vec![0u8; 20 + payload.len()];
+    // TCP options must be padded to a 4-byte boundary.
+    let mut option_bytes = options.to_vec();
+    while option_bytes.len() % 4 != 0 {
+        option_bytes.push(0); // End-of-option-list padding
+    }
+    let data_offset = 20 + option_bytes.len();
+    let mut tcp = vec![0u8; data_offset + payload.len()];
     tcp[0..2].copy_from_slice(&src_port.to_be_bytes());
     tcp[2..4].copy_from_slice(&dst_port.to_be_bytes());
     tcp[4..8].copy_from_slice(&seq.to_be_bytes());
     tcp[8..12].copy_from_slice(&ack.to_be_bytes());
-    tcp[12] = 5 << 4;
+    tcp[12] = ((data_offset / 4) as u8) << 4;
     tcp[13] = flags.bits();
     tcp[14..16].copy_from_slice(&window.to_be_bytes());
-    tcp[20..].copy_from_slice(payload);
+    tcp[20..data_offset].copy_from_slice(&option_bytes);
+    tcp[data_offset..].copy_from_slice(payload);
     let sum = pseudo_sum_v4(src, dst, 6, tcp.len() as u16);
     let sum = add_words(sum, &tcp);
     let checksum = finish_checksum(sum);
@@ -532,9 +588,34 @@ mod tests {
             TcpFlags::syn(),
             64_240,
             &[],
+            &[],
         );
         assert_eq!(segment.len(), 20);
         assert_eq!(segment[13], 0b0000_0010);
+    }
+
+    #[test]
+    fn tcp_options_window_and_df_are_honoured() {
+        let mut pkt = OutboundPacket::new(
+            SocketAddr::from(([127, 0, 0, 1], 80)),
+            Protocol::Tcp,
+            ScanTechnique::Syn,
+        );
+        pkt.tcp_flags = TcpFlags::syn();
+        pkt.tcp_options = vec![2, 4, 0x05, 0xb4]; // MSS 1460
+        pkt.tcp_window = Some(1234);
+        pkt.df = Some(true);
+        let frames = build_ipv4(&pkt, Ipv4Addr::LOCALHOST, Ipv4Addr::LOCALHOST, 7).expect("build");
+        let ip = &frames[0];
+        assert_eq!(
+            u16::from_be_bytes([ip[6], ip[7]]) & 0x4000,
+            0x4000,
+            "DF bit must be set"
+        );
+        let tcp = &ip[20..];
+        assert_eq!(tcp[12] >> 4, 6, "data offset covers a 24-byte header");
+        assert_eq!(u16::from_be_bytes([tcp[14], tcp[15]]), 1234);
+        assert_eq!(&tcp[20..24], &[2, 4, 0x05, 0xb4]);
     }
 
     #[test]
@@ -550,5 +631,62 @@ mod tests {
             build_ipv4(&pkt, Ipv4Addr::LOCALHOST, Ipv4Addr::LOCALHOST, 7).expect("build");
         assert!(fragments.len() > 1);
         assert!(fragments.iter().all(|fragment| fragment.len() <= 100));
+    }
+
+    #[test]
+    fn sctp_payload_becomes_the_ip_payload_verbatim() {
+        let mut pkt = OutboundPacket::new(
+            SocketAddr::from(([192, 0, 2, 20], 80)),
+            Protocol::Sctp,
+            ScanTechnique::Sctp,
+        );
+        // 12-byte SCTP common header with no chunks; the backend must not
+        // rewrite the SCTP ports or the checksum.
+        pkt.payload = vec![0x9c, 0x40, 0x00, 0x50, 0, 0, 0, 0, 0xaa, 0xbb, 0xcc, 0xdd];
+        let packets =
+            build_ipv4(&pkt, Ipv4Addr::LOCALHOST, Ipv4Addr::new(192, 0, 2, 20), 9).expect("build");
+        assert_eq!(packets.len(), 1);
+        let packet = &packets[0];
+        assert_eq!(packet[9], 132, "IPv4 protocol number");
+        assert_eq!(&packet[20..], &pkt.payload[..]);
+        assert_eq!(u16::from_be_bytes([packet[20], packet[21]]), 0x9c40);
+    }
+
+    #[test]
+    fn ip_protocol_probe_is_an_empty_ip_packet() {
+        let pkt = OutboundPacket::new(
+            SocketAddr::from(([192, 0, 2, 20], 47)),
+            Protocol::IpProto(47),
+            ScanTechnique::IpProto,
+        );
+        let packets =
+            build_ipv4(&pkt, Ipv4Addr::LOCALHOST, Ipv4Addr::new(192, 0, 2, 20), 3).expect("build");
+        assert_eq!(packets.len(), 1);
+        assert_eq!(packets[0].len(), 20);
+        assert_eq!(packets[0][9], 47);
+        assert_eq!(u16::from_be_bytes([packets[0][2], packets[0][3]]), 20);
+    }
+
+    #[test]
+    fn receiver_protocols_add_extra_numbers_without_duplicates() {
+        assert_eq!(
+            receiver_protocols(&[]),
+            vec![
+                libc::IPPROTO_ICMP as u8,
+                libc::IPPROTO_TCP as u8,
+                libc::IPPROTO_UDP as u8
+            ]
+        );
+        assert_eq!(
+            receiver_protocols(&[132]),
+            vec![
+                libc::IPPROTO_ICMP as u8,
+                libc::IPPROTO_TCP as u8,
+                libc::IPPROTO_UDP as u8,
+                132
+            ]
+        );
+        // 1/6/17 are already covered by the base set.
+        assert_eq!(receiver_protocols(&[1, 6, 17, 47]).len(), 4);
     }
 }

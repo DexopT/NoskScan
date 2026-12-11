@@ -1,11 +1,17 @@
 //! Local network-interface discovery.
 
+#[cfg(unix)]
 use std::collections::BTreeMap;
+#[cfg(unix)]
 use std::net::{Ipv4Addr, Ipv6Addr};
 
+#[cfg(unix)]
 use ipnet::{Ipv4Net, Ipv6Net};
-use nosk_common::{Error, Interface, MacAddr, Result};
+#[cfg(unix)]
+use nosk_common::MacAddr;
+use nosk_common::{Error, Interface, Result};
 
+#[cfg(unix)]
 #[derive(Default)]
 struct Builder {
     index: u32,
@@ -22,9 +28,18 @@ pub fn interfaces() -> Result<Vec<Interface>> {
     }
     #[cfg(not(unix))]
     {
-        Err(Error::TransportUnavailable(
-            "interface enumeration is only implemented on Unix platforms".into(),
-        ))
+        // Windows builds are async-only; the async engine does not bind sockets
+        // to an interface, so a synthetic placeholder keeps the pipeline
+        // working while raw/L2/ICMP report unavailable through capabilities.
+        Ok(vec![Interface {
+            name: "default0".to_string(),
+            index: 0,
+            mac: None,
+            ipv4: Vec::new(),
+            ipv6: Vec::new(),
+            mtu: 1500,
+            supports_xdp: false,
+        }])
     }
 }
 

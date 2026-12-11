@@ -7,10 +7,19 @@
 #![deny(missing_docs)]
 
 pub mod async_;
+#[cfg(unix)]
+pub mod discovery;
+#[cfg(not(unix))]
+#[path = "discovery_stub.rs"]
 pub mod discovery;
 pub mod interfaces;
 pub mod l2;
+#[cfg(unix)]
 pub mod raw;
+#[cfg(not(unix))]
+#[path = "raw_stub.rs"]
+pub mod raw;
+#[cfg(unix)]
 mod sys;
 pub mod traits;
 

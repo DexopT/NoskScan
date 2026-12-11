@@ -21,6 +21,9 @@ jobs:
         run: cargo fmt --all -- --check
       - name: Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Install XML validator (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libxml2-utils
       - name: Test
         run: cargo test --workspace
       - name: Build minimal feature set
@@ -29,6 +32,26 @@ jobs:
         run: |
           cargo run -p xtask -- packs
           ./target/release/nosk packs verify
+
+  # Windows is an async-only target: raw sockets, AF_PACKET, ICMP discovery and
+  # passive capture degrade through the capability contract. The build must still
+  # compile, pass clippy, and run the async test suite.
+  windows:
+    name: Windows (async only)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - name: Format
+        run: cargo fmt --all -- --check
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Test async suite
+        run: cargo test --workspace
+      - name: Build release (async only)
+        run: cargo build --release --locked
 
   # Compile-check the Linux arm64 release target without needing an arm64
   # runner. This catches target-specific breakage in the transport layer

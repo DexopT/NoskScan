@@ -192,7 +192,7 @@ fn render_xml(report: &Report<'_>) -> String {
     let _ = writeln!(out, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>");
     let _ = writeln!(
         out,
-        "<nmaprun scanner=\"noskscan\" version=\"{}\" args=\"{}\" start=\"{}\">",
+        "<nmaprun scanner=\"nmap\" version=\"{}\" xmloutputversion=\"1.05\" args=\"{}\" start=\"{}\">",
         env!("CARGO_PKG_VERSION"),
         xml_escape(&report.meta.args),
         report
@@ -202,11 +202,14 @@ fn render_xml(report: &Report<'_>) -> String {
             .map(|d| d.as_secs())
             .unwrap_or_default()
     );
+    // The Nmap DTD requires these elements even for an empty report.
+    let _ = writeln!(out, "  <verbose level=\"0\"/>");
+    let _ = writeln!(out, "  <debugging level=\"0\"/>");
     for host in report.hosts {
         let _ = writeln!(out, "  <host>");
         let _ = writeln!(
             out,
-            "    <status state=\"{}\" reason=\"{}\"/>",
+            "    <status state=\"{}\" reason=\"{}\" reason_ttl=\"0\"/>",
             host.state.as_str(),
             if host.state.as_str() == "up" {
                 "echo-reply"
@@ -242,8 +245,8 @@ fn render_xml(report: &Report<'_>) -> String {
         for port in &host.ports {
             let _ = writeln!(
                 out,
-                "      <port protocol=\"{}\" portid=\"{}\"><state state=\"{}\" reason=\"{}\"/>",
-                port.proto,
+                "      <port protocol=\"{}\" portid=\"{}\"><state state=\"{}\" reason=\"{}\" reason_ttl=\"0\"/>",
+                xml_protocol(port.proto),
                 port.port,
                 port.state.as_str(),
                 xml_escape(&port.evidence.matched_on)
@@ -261,13 +264,13 @@ fn render_xml(report: &Report<'_>) -> String {
                         let _ = writeln!(
                             out,
                             "        <service{attributes} method=\"probed\" conf=\"{}\"/>",
-                            service.confidence
+                            xml_service_conf(service.confidence)
                         );
                     } else {
                         let _ = writeln!(
                             out,
                             "        <service{attributes} method=\"probed\" conf=\"{}\">",
-                            service.confidence
+                            xml_service_conf(service.confidence)
                         );
                         for cpe in &service.cpe {
                             let _ = writeln!(out, "          <cpe>{}</cpe>", xml_escape(cpe));
@@ -283,33 +286,36 @@ fn render_xml(report: &Report<'_>) -> String {
                 }
                 None => {}
             }
-            if let Some(rtt) = port.rtt {
-                let _ = writeln!(out, "        <rtt>{}</rtt>", rtt.as_secs_f64());
-            }
+            // Nmap's DTD has no per-port rtt child; timing is available in the
+            // JSON/CSV/normal sinks and `--explain` output instead.
             let _ = writeln!(out, "      </port>");
         }
         let _ = writeln!(out, "    </ports>");
         if let Some(os) = &host.os {
             let _ = writeln!(
                 out,
-                "    <os><osmatch name=\"{}\" accuracy=\"{}\"/></os>",
+                "    <os><osmatch name=\"{}\" accuracy=\"{}\" line=\"0\"/></os>",
                 xml_escape(&os.name),
                 os.accuracy
             );
         }
-        for finding in &host.scripts {
-            let _ = writeln!(
-                out,
-                "    <script id=\"{}\" output=\"{}\"/>",
-                xml_escape(&finding.name),
-                xml_escape(&finding.output)
-            );
+        if !host.scripts.is_empty() {
+            let _ = writeln!(out, "    <hostscript>");
+            for finding in &host.scripts {
+                let _ = writeln!(
+                    out,
+                    "      <script id=\"{}\" output=\"{}\"/>",
+                    xml_escape(&finding.name),
+                    xml_escape(&finding.output)
+                );
+            }
+            let _ = writeln!(out, "    </hostscript>");
         }
         let _ = writeln!(out, "  </host>");
     }
     let _ = writeln!(
         out,
-        "  <runstats><finished time=\"{}\" elapsed=\"{:.2}\"/><hosts up=\"{}\" down=\"{}\"/></runstats>",
+        "  <runstats><finished time=\"{}\" elapsed=\"{:.2}\"/><hosts up=\"{}\" down=\"{}\" total=\"{}\"/></runstats>",
         report
             .meta
             .started
@@ -318,10 +324,26 @@ fn render_xml(report: &Report<'_>) -> String {
             .unwrap_or_default(),
         report.summary.elapsed.as_secs_f64(),
         report.summary.hosts_up,
-        report.summary.hosts_down
+        report.summary.hosts_down,
+        report.summary.hosts_up + report.summary.hosts_down
     );
     let _ = writeln!(out, "</nmaprun>");
     out
+}
+
+/// Map a transport protocol to the Nmap XML `protocol` enumeration.
+fn xml_protocol(proto: nosk_common::Protocol) -> &'static str {
+    match proto {
+        nosk_common::Protocol::Tcp => "tcp",
+        nosk_common::Protocol::Udp => "udp",
+        nosk_common::Protocol::Sctp => "sctp",
+        nosk_common::Protocol::Icmp | nosk_common::Protocol::IpProto(_) => "ip",
+    }
+}
+
+/// Map internal confidence (0-100) to the Nmap service confidence range (0-10).
+fn xml_service_conf(confidence: u8) -> u8 {
+    (u32::from(confidence) / 10).min(10) as u8
 }
 
 fn host_json(host: &HostResult) -> serde_json::Value {
@@ -538,6 +560,460 @@ fn render_grep(report: &Report<'_>) -> String {
     out
 }
 
+// ---------------------------------------------------------------------------
+// Streaming sinks
+// ---------------------------------------------------------------------------
+
+/// Write a report to sinks incrementally: header, one host at a time, footer.
+///
+/// This is the default CLI path. Each host record is flushed immediately, so a
+/// slow consumer (a pipe, a dashboard) sees results as the scan progresses
+/// instead of after the whole document is assembled. Use [`write_all`] (and
+/// `--buffer`) when a consumer needs a complete document before reading.
+///
+/// SARIF is the exception: its schema is a single JSON object containing a
+/// `runs` array, so hosts are buffered until `finish`. The observable output is
+/// identical to the batch renderer.
+pub fn write_streaming<W: std::io::Write>(
+    report: &Report<'_>,
+    sinks: &[OutputSink],
+    writer: &mut W,
+) -> Result<()> {
+    for (index, sink) in sinks.iter().enumerate() {
+        if index > 0 {
+            writer.write_all(b"\n")?;
+        }
+        let mut stream = StreamingSink::new(*sink, &mut *writer, report.explain);
+        stream.begin(report.meta, report.summary)?;
+        for host in report.hosts {
+            stream.host(host)?;
+        }
+        stream.finish(report.summary)?;
+    }
+    Ok(())
+}
+
+/// An incremental writer for one output sink.
+pub struct StreamingSink<W: std::io::Write> {
+    sink: OutputSink,
+    writer: W,
+    explain: bool,
+    buffered_hosts: Vec<HostResult>,
+    buffered_meta: Option<ScanMeta>,
+}
+
+impl<W: std::io::Write> StreamingSink<W> {
+    /// Create a streaming writer for `sink` over `writer`.
+    pub fn new(sink: OutputSink, writer: W, explain: bool) -> Self {
+        Self {
+            sink,
+            writer,
+            explain,
+            buffered_hosts: Vec::new(),
+            buffered_meta: None,
+        }
+    }
+
+    /// Write the report header (or nothing for headerless sinks).
+    pub fn begin(&mut self, meta: &ScanMeta, summary: &ScanSummary) -> Result<()> {
+        self.buffered_meta = Some(meta.clone());
+        let chunk = match self.sink {
+            OutputSink::Normal => normal_header(meta),
+            OutputSink::Xml => xml_header(meta),
+            OutputSink::Csv => csv_header(),
+            OutputSink::Json => json_meta_line(meta)?,
+            OutputSink::Grep => String::new(),
+            OutputSink::Sarif => String::new(),
+        };
+        self.writer.write_all(chunk.as_bytes())?;
+        let _ = summary;
+        self.writer.flush()?;
+        Ok(())
+    }
+
+    /// Write one host record and flush.
+    pub fn host(&mut self, host: &HostResult) -> Result<()> {
+        let chunk = match self.sink {
+            OutputSink::Normal => normal_host(host, self.explain),
+            OutputSink::Xml => xml_host(host),
+            OutputSink::Csv => csv_host(host),
+            OutputSink::Json => json_host_line(host)?,
+            OutputSink::Grep => grep_host(host),
+            OutputSink::Sarif => {
+                self.buffered_hosts.push(host.clone());
+                String::new()
+            }
+        };
+        self.writer.write_all(chunk.as_bytes())?;
+        self.writer.flush()?;
+        Ok(())
+    }
+
+    /// Write the report footer and flush.
+    pub fn finish(&mut self, summary: &ScanSummary) -> Result<()> {
+        let chunk = match self.sink {
+            OutputSink::Normal => normal_footer(summary),
+            OutputSink::Xml => {
+                let meta = self.buffered_meta.clone().unwrap_or_else(|| ScanMeta {
+                    version: String::new(),
+                    args: String::new(),
+                    backend: String::new(),
+                    interface: None,
+                    started: std::time::SystemTime::UNIX_EPOCH,
+                });
+                xml_footer(&meta, summary)
+            }
+            OutputSink::Json => json_summary_line(summary)?,
+            OutputSink::Csv | OutputSink::Grep => String::new(),
+            OutputSink::Sarif => {
+                let hosts = std::mem::take(&mut self.buffered_hosts);
+                let meta = self.buffered_meta.take().unwrap_or_else(|| ScanMeta {
+                    version: String::new(),
+                    args: String::new(),
+                    backend: String::new(),
+                    interface: None,
+                    started: std::time::SystemTime::UNIX_EPOCH,
+                });
+                let report = Report {
+                    meta: &meta,
+                    summary,
+                    hosts: &hosts,
+                    explain: self.explain,
+                };
+                render_sarif(&report)?
+            }
+        };
+        self.writer.write_all(chunk.as_bytes())?;
+        self.writer.flush()?;
+        Ok(())
+    }
+}
+
+fn normal_header(meta: &ScanMeta) -> String {
+    format!(
+        "Starting noskscan {} ({}) at {}\n",
+        env!("CARGO_PKG_VERSION"),
+        meta.backend,
+        meta.started
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or_default()
+    )
+}
+
+fn normal_host(host: &HostResult, explain: bool) -> String {
+    let mut out = String::new();
+    let _ = writeln!(out, "\nNosk scan report for {}", host.addr);
+    if let Some(hostname) = &host.hostname {
+        let _ = writeln!(out, "Hostname: {hostname}");
+    }
+    if let Some(mac) = &host.mac {
+        let _ = writeln!(out, "MAC Address: {mac}");
+    }
+    if let Some(os) = &host.os {
+        let _ = writeln!(out, "OS: {} ({}% accuracy)", os.name, os.accuracy);
+    }
+    let open_ports = host.open_ports().count();
+    let _ = writeln!(
+        out,
+        "Host is {} ({} open port{})",
+        host.state.as_str().to_uppercase(),
+        open_ports,
+        if open_ports == 1 { "" } else { "s" }
+    );
+    for port in &host.ports {
+        let service = service_line(port);
+        let rtt = port
+            .rtt
+            .map(|rtt| format!(" ({})", format_duration(rtt)))
+            .unwrap_or_default();
+        if service.is_empty() {
+            let _ = writeln!(
+                out,
+                "{}/{}  {:<13}{}",
+                port.port,
+                port.proto,
+                port.state.as_str(),
+                rtt
+            );
+        } else {
+            let _ = writeln!(
+                out,
+                "{}/{}  {:<13}{}  {}",
+                port.port,
+                port.proto,
+                port.state.as_str(),
+                service,
+                rtt.trim()
+            );
+        }
+        if explain {
+            let evidence = &port.evidence;
+            let _ = writeln!(
+                out,
+                "  matched_on={} rtt={} evidence={} provenance={:?}",
+                evidence.matched_on,
+                format_duration(evidence.rtt),
+                evidence.kind.label(),
+                port.provenance
+            );
+        }
+    }
+    for finding in &host.scripts {
+        let _ = writeln!(
+            out,
+            "| {} [{}] {}",
+            finding.name, finding.kind, finding.output
+        );
+    }
+    out
+}
+
+fn normal_footer(summary: &ScanSummary) -> String {
+    format!(
+        "\nNosk done: {} host{} up, {} open port{}, {} down in {}\n",
+        summary.hosts_up,
+        if summary.hosts_up == 1 { "" } else { "s" },
+        summary.open_ports,
+        if summary.open_ports == 1 { "" } else { "s" },
+        summary.hosts_down,
+        format_duration(summary.elapsed)
+    )
+}
+
+fn xml_header(meta: &ScanMeta) -> String {
+    let mut out = String::new();
+    let _ = writeln!(out, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>");
+    let _ = writeln!(
+        out,
+        "<nmaprun scanner=\"nmap\" version=\"{}\" xmloutputversion=\"1.05\" args=\"{}\" start=\"{}\">",
+        env!("CARGO_PKG_VERSION"),
+        xml_escape(&meta.args),
+        meta.started
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or_default()
+    );
+    let _ = writeln!(out, "  <verbose level=\"0\"/>");
+    let _ = writeln!(out, "  <debugging level=\"0\"/>");
+    out
+}
+
+fn xml_host(host: &HostResult) -> String {
+    let mut out = String::new();
+    let _ = writeln!(out, "  <host>");
+    let _ = writeln!(
+        out,
+        "    <status state=\"{}\" reason=\"{}\" reason_ttl=\"0\"/>",
+        host.state.as_str(),
+        if host.state.as_str() == "up" {
+            "echo-reply"
+        } else {
+            "no-response"
+        }
+    );
+    let (addr, addr_type) = match host.addr {
+        IpAddr::V4(_) => (host.addr.to_string(), "ipv4"),
+        IpAddr::V6(_) => (host.addr.to_string(), "ipv6"),
+    };
+    let _ = writeln!(
+        out,
+        "    <address addr=\"{}\" addrtype=\"{}\"/>",
+        xml_escape(&addr),
+        addr_type
+    );
+    if let Some(mac) = &host.mac {
+        let _ = writeln!(
+            out,
+            "    <address addr=\"{}\" addrtype=\"mac\"/>",
+            xml_escape(&mac.to_string())
+        );
+    }
+    if let Some(hostname) = &host.hostname {
+        let _ = writeln!(
+            out,
+            "    <hostnames><hostname name=\"{}\"/></hostnames>",
+            xml_escape(hostname)
+        );
+    }
+    let _ = writeln!(out, "    <ports>");
+    for port in &host.ports {
+        let _ = writeln!(
+            out,
+            "      <port protocol=\"{}\" portid=\"{}\"><state state=\"{}\" reason=\"{}\" reason_ttl=\"0\"/>",
+            xml_protocol(port.proto),
+            port.port,
+            port.state.as_str(),
+            xml_escape(&port.evidence.matched_on)
+        );
+        match &port.service {
+            Some(service) => {
+                let mut attributes = format!(" name=\"{}\"", xml_escape(&service.name));
+                if let Some(product) = &service.product {
+                    attributes.push_str(&format!(" product=\"{}\"", xml_escape(product)));
+                }
+                if let Some(version) = &service.version {
+                    attributes.push_str(&format!(" version=\"{}\"", xml_escape(version)));
+                }
+                if service.cpe.is_empty() {
+                    let _ = writeln!(
+                        out,
+                        "        <service{attributes} method=\"probed\" conf=\"{}\"/>",
+                        xml_service_conf(service.confidence)
+                    );
+                } else {
+                    let _ = writeln!(
+                        out,
+                        "        <service{attributes} method=\"probed\" conf=\"{}\">",
+                        xml_service_conf(service.confidence)
+                    );
+                    for cpe in &service.cpe {
+                        let _ = writeln!(out, "          <cpe>{}</cpe>", xml_escape(cpe));
+                    }
+                    let _ = writeln!(out, "        </service>");
+                }
+            }
+            None if port.state == PortState::Open => {
+                let _ = writeln!(
+                    out,
+                    "        <service name=\"unknown\" method=\"table\" conf=\"0\"/>"
+                );
+            }
+            None => {}
+        }
+        let _ = writeln!(out, "      </port>");
+    }
+    let _ = writeln!(out, "    </ports>");
+    if let Some(os) = &host.os {
+        let _ = writeln!(
+            out,
+            "    <os><osmatch name=\"{}\" accuracy=\"{}\" line=\"0\"/></os>",
+            xml_escape(&os.name),
+            os.accuracy
+        );
+    }
+    if !host.scripts.is_empty() {
+        let _ = writeln!(out, "    <hostscript>");
+        for finding in &host.scripts {
+            let _ = writeln!(
+                out,
+                "      <script id=\"{}\" output=\"{}\"/>",
+                xml_escape(&finding.name),
+                xml_escape(&finding.output)
+            );
+        }
+        let _ = writeln!(out, "    </hostscript>");
+    }
+    let _ = writeln!(out, "  </host>");
+    out
+}
+
+fn xml_footer(meta: &ScanMeta, summary: &ScanSummary) -> String {
+    format!(
+        "  <runstats><finished time=\"{}\" elapsed=\"{:.2}\"/><hosts up=\"{}\" down=\"{}\" total=\"{}\"/></runstats>\n</nmaprun>\n",
+        meta.started
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or_default(),
+        summary.elapsed.as_secs_f64(),
+        summary.hosts_up,
+        summary.hosts_down,
+        summary.hosts_up + summary.hosts_down
+    )
+}
+
+fn csv_header() -> String {
+    "host,hostname,port,proto,state,service,product,version,rtt_ms,mac,os\n".to_string()
+}
+
+fn csv_host(host: &HostResult) -> String {
+    let mut out = String::new();
+    for port in &host.ports {
+        let service = port.service.as_ref();
+        let _ = writeln!(
+            out,
+            "{},{},{},{},{},{},{},{},{:.3},{},{}",
+            host.addr,
+            csv_escape(host.hostname.as_deref().unwrap_or("")),
+            port.port,
+            port.proto,
+            port.state.as_str(),
+            csv_escape(service.map(|s| s.name.as_str()).unwrap_or("")),
+            csv_escape(service.and_then(|s| s.product.as_deref()).unwrap_or("")),
+            csv_escape(service.and_then(|s| s.version.as_deref()).unwrap_or("")),
+            port.rtt
+                .map(|rtt| rtt.as_secs_f64() * 1000.0)
+                .unwrap_or(0.0),
+            host.mac
+                .as_ref()
+                .map(ToString::to_string)
+                .unwrap_or_default(),
+            csv_escape(host.os.as_ref().map(|os| os.name.as_str()).unwrap_or("")),
+        );
+    }
+    out
+}
+
+fn grep_host(host: &HostResult) -> String {
+    let mut out = String::new();
+    let _ = writeln!(
+        out,
+        "Host: {} ()\tStatus: {}",
+        host.addr,
+        host.state.as_str()
+    );
+    for port in &host.ports {
+        let service = port.service.as_ref();
+        let _ = writeln!(
+            out,
+            "Ports: {}/{}/{}/{}//{}/",
+            port.port,
+            port.state.as_str(),
+            port.proto,
+            port.proto,
+            csv_escape(service.map(|s| s.name.as_str()).unwrap_or(""))
+        );
+    }
+    out
+}
+
+fn json_meta_line(meta: &ScanMeta) -> Result<String> {
+    let value = json!({
+        "type": "meta",
+        "version": meta.version,
+        "args": meta.args,
+        "backend": meta.backend,
+        "interface": meta.interface,
+    });
+    Ok(format!(
+        "{}\n",
+        serde_json::to_string(&value).map_err(|err| nosk_common::Error::Other(err.to_string()))?
+    ))
+}
+
+fn json_host_line(host: &HostResult) -> Result<String> {
+    let value = json!({ "type": "host", "host": host_json(host) });
+    Ok(format!(
+        "{}\n",
+        serde_json::to_string(&value).map_err(|err| nosk_common::Error::Other(err.to_string()))?
+    ))
+}
+
+fn json_summary_line(summary: &ScanSummary) -> Result<String> {
+    let value = json!({
+        "type": "summary",
+        "hosts_up": summary.hosts_up,
+        "hosts_down": summary.hosts_down,
+        "open_ports": summary.open_ports,
+        "elapsed_ms": summary.elapsed.as_millis() as u64,
+        "exit_code": summary.exit_code,
+    });
+    Ok(format!(
+        "{}\n",
+        serde_json::to_string(&value).map_err(|err| nosk_common::Error::Other(err.to_string()))?
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -640,7 +1116,7 @@ mod tests {
         .expect("render");
         assert!(
             text.contains(
-                "<service name=\"http\" product=\"Test\" version=\"1.0\" method=\"probed\" conf=\"100\"/>"
+                "<service name=\"http\" product=\"Test\" version=\"1.0\" method=\"probed\" conf=\"10\"/>"
             ),
             "unexpected XML: {text}"
         );
@@ -679,6 +1155,31 @@ mod tests {
         )
         .expect("render");
         assert!(text.contains("<service name=\"unknown\" method=\"table\" conf=\"0\"/>"));
+    }
+
+    #[test]
+    fn streaming_output_matches_batch_output() {
+        let (meta, summary, hosts) = report();
+        let report = Report {
+            meta: &meta,
+            summary: &summary,
+            hosts: &hosts,
+            explain: true,
+        };
+        for sink in [
+            OutputSink::Normal,
+            OutputSink::Xml,
+            OutputSink::Json,
+            OutputSink::Csv,
+            OutputSink::Grep,
+            OutputSink::Sarif,
+        ] {
+            let batch = render(&report, sink).expect("batch render");
+            let mut streamed = Vec::new();
+            write_streaming(&report, &[sink], &mut streamed).expect("streaming render");
+            let streamed = String::from_utf8(streamed).expect("utf8");
+            assert_eq!(batch, streamed, "sink {sink:?} streams differently");
+        }
     }
 
     #[test]
