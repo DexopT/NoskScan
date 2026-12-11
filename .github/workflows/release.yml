@@ -104,4 +104,5 @@ jobs:
           files: |
             dist/*.tar.gz
             dist/*.sha256
+            dist/nosk-*
           generate_release_notes: true
