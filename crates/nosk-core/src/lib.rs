@@ -27,6 +27,6 @@ pub use planner::{expand_ports, TargetSet};
 pub use promotion::{PromotionEvent, PromotionPolicy, PromotionRule};
 pub use result::{
     DiscoveredHost, HostResult, OsMatch, PassiveObservation, PortResult, Provenance, ScanMeta,
-    ScanSummary, ScriptFinding, Service,
+    ScanPhase, ScanSummary, ScanVerdict, ScriptFinding, Service,
 };
 pub use scheduler::{AimdController, DelaySampler, TokenBucket};

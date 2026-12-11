@@ -1,13 +1,13 @@
 # NoskScan (`nosk`)
 
-**Ham soket SYN/UDP, Linux katman-2 keşfi, imzalı parmak izi paketleri ve
-Nmap uyumlu çıktı sunan hızlı, asenkron öncelikli bir IPv4 tarayıcısı.**
+**Rust ile yazılmış, yetenek farkındalıklı bir ağ tarayıcısı. Önemli olduğunda
+durum bilgili, olmadığında durum bilgisiz.**
 
-> Yükseltmeye (promotion) dayalı iki aşamalı tarama (özgün "önemli olduğunda durum
-> bilgili" tasarımı) bu sürümde yer almıyor: sweep, tarama ve algılama aşamaları tek
-> geçişte çalışıyor. Yükseltme politikası ve durum bilgili eşleştirme deposu
-> `nosk-core` içinde mevcut ve birim testlerle doğrulanıyor; bunların motora
-> bağlanması [docs/roadmap.md](docs/roadmap.md) içinde izlenen 0.2.0 kilometre taşıdır.
+Hızlı ve durum bilgisiz bir sweep yanıt veren ana makineleri ve portları bulur;
+yalnızca yükseltme (promotion) politikasını tetikleyen ana makineler derin
+servis/sürüm ve işletim sistemi aşamasına yükseltilir. Her karar (verdict) motor
+genelinde tek bir kanaldan akar; böylece kaynak (provenance) ve kanıt bilgisi
+taşıyıcıdan bağımsız olarak tutarlı kalır.
 
 [![CI](https://github.com/DexopT/NoskScan/actions/workflows/ci.yml/badge.svg)](https://github.com/DexopT/NoskScan/actions/workflows/ci.yml)
 [![Release](https://github.com/DexopT/NoskScan/actions/workflows/release.yml/badge.svg)](https://github.com/DexopT/NoskScan/actions/workflows/release.yml)
@@ -22,10 +22,11 @@ motoru, yerel Linux katman-2/ARP keşfi, ICMP echo keşfi, imzalı parmak izi
 paketleri ve altı rapor biçimiyle birleştirir — hepsi tek bir `nosk` ikilisi
 üzerinden.
 
-Mevcut ardışık düzen keşif → düz port taraması → servis/sürüm algılama
-şeklindedir; her aşama aynı yetenek farkındalıklı taşıyıcı katmanını paylaşır.
-Yetenekler her zaman her arka uç tarafından açıkça bildirilir ve eksik yetenekler
-sessiz bir emülasyon yerine açıklayıcı bir hata üretir.
+Ardışık düzen keşif → **sweep** → **yükseltme (promotion)** → **derin aşama**
+(servis/sürüm ve işletim sistemi algılaması yalnızca yükseltilen ana makineler
+için) şeklindedir ve her aşama aynı yetenek farkındalıklı taşıyıcı katmanını
+paylaşır. Yetenekler her zaman her arka uç tarafından açıkça bildirilir ve eksik
+yetenekler sessiz bir emülasyon yerine açıklayıcı bir hata üretir.
 
 > ⚠️ **NoskScan'i yalnızca sahibi olduğunuz veya test etmek için açık yazılı
 > izniniz bulunan sistemlere karşı kullanın.** Yetkisiz port taraması, bulunduğunuz
@@ -59,6 +60,11 @@ sessiz bir emülasyon yerine açıklayıcı bir hata üretir.
 <a id="highlights"></a>
 ## Öne çıkanlar
 
+- **Yükseltme (promotion) hattı.** Birleşik bir `ScanVerdict` kanalı tek bir
+  birleştiriciyi besler; yükseltme politikası
+  (`--promote on-any-response|on-open-only|never`) hangi ana makinelerin yavaş
+  servis/sürüm ve işletim sistemi probe'ları alacağına karar verir.
+  `--promote never` taramayı yalnızca sweep olarak tutar.
 - **Tek bir trait arkasında birden çok taşıyıcı.** Asenkron işletim sistemi
   soketleri, ham IPv4 (`IPPROTO_RAW`) ve Linux `AF_PACKET` katman 2; her biri
   kesin `TransportCaps` değerlerini (raw, spoofing, layer-2, passive, batch size)
@@ -131,10 +137,10 @@ doğrulayın ve `nosk`'u `PATH`'inize koyun:
 
 ```sh
 # Example: macOS arm64
-curl -LO https://github.com/DexopT/NoskScan/releases/latest/download/noskscan-0.1.1-aarch64-apple-darwin.tar.gz
-shasum -a 256 -c noskscan-0.1.1-aarch64-apple-darwin.tar.gz.sha256
-tar -xzf noskscan-0.1.1-aarch64-apple-darwin.tar.gz
-sudo install -m 0755 noskscan-0.1.1-aarch64-apple-darwin/bin/nosk /usr/local/bin/nosk
+curl -LO https://github.com/DexopT/NoskScan/releases/latest/download/noskscan-0.2.0-aarch64-apple-darwin.tar.gz
+shasum -a 256 -c noskscan-0.2.0-aarch64-apple-darwin.tar.gz.sha256
+tar -xzf noskscan-0.2.0-aarch64-apple-darwin.tar.gz
+sudo install -m 0755 noskscan-0.2.0-aarch64-apple-darwin/bin/nosk /usr/local/bin/nosk
 nosk --version
 ```
 
@@ -171,7 +177,7 @@ Varsayılan derleme, neleri çalıştırabildiği konusunda bilinçli olarak dü
 
 ```console
 $ nosk --version
-nosk 0.1.1 (features: raw,async)
+nosk 0.2.0 (features: raw,async)
 ```
 
 Minimal derleme desteklenmeye devam eder ve CI'ın doğruladığı derleme budur:
@@ -180,17 +186,25 @@ Minimal derleme desteklenmeye devam eder ve CI'ın doğruladığı derleme budur
 cargo build --release --locked --no-default-features --features async,raw
 ```
 
-### 0.2.0'da gelecekler
+### 0.2.0'da eklenenler
 
-Bir sonraki kilometre taşı özgün tasarımı gerçeğe dönüştürüyor:
+- **Birleşik karar (verdict) kanalı**: hem ham hem de asenkron motorlar
+  `ScanVerdict` olaylarını tek bir kanaldan yayar; tek bir birleştirici her
+  `PortResult` değerini oluşturur, böylece kaynak ve kanıt bilgisi taşıyıcılar
+  arasında kayamaz.
+- **ZMap tarzı permütasyon** her iki sweep'e de uygulanır ve `--seed` ile yeniden
+  üretilebilir.
+- **Yükseltme hattı**: `--promote on-any-response` (varsayılan),
+  `--promote on-open-only` veya `--promote never`. Derin servis/sürüm ve işletim
+  sistemi aşaması yalnızca yükseltilen ana makineler için çalışır ve `nosk`
+  yükseltilen ana makine sayısını günlüğe kaydeder.
+- **Kanıt sadakati**: `Captured` (bir sokette görülen ham baytlar) ile
+  `Synthetic { syscall }` (işletim sistemi kararı) ayrımı `--explain` ile ortaya
+  çıkarılır.
 
-- ham ve asenkron motorların paylaştığı **birleşik bir karar (verdict) kanalı**;
-- sweep'e uygulanan **ZMap tarzı permütasyon** (`--seed` ile yeniden üretilebilir);
-- **yükseltme (promotion) hattı** (`--promote on-any-response|on-open-only|never`),
-  böylece yalnızca yanıt veren/ilginç ana makineler yavaş sürüm/OS probe'ları alır;
-- `--explain` ile ortaya çıkarılan, `Captured` (ham baytlar) ile
-  `Synthetic { syscall }` (işletim sistemi kararı) olarak ayrılmış **kanıt
-  sadakati**.
+Motor tarafındaki derin aşama hâlâ CLI içinde çalışır (probe paketinin sahibi
+CLI'dır); `nosk-core` yükseltmeleri ve eksiksiz sweep sonuçlarını yayar. Kalan
+kesin boşluklar için [docs/roadmap.md](docs/roadmap.md) dosyasına bakın.
 
 ### Sürümü yerel olarak paketleme
 
@@ -233,6 +247,10 @@ nosk scan 192.0.2.10 -p 22,80,443 -s connect
 
 # 4. Include closed/filtered ports in the report (open-only is the default).
 nosk scan 192.0.2.10 -p 22,80,443 -s connect --show-all-ports
+
+# 4b. Promotion policy: deep probes only for hosts that fire the rule.
+nosk scan 192.0.2.0/24 -p 22,80,443 --promote on-open-only
+nosk scan 192.0.2.10 -p 22,80,443 --promote never   # sweep only
 
 # 5. Nmap style is accepted; the `scan` subcommand is optional.
 nosk -sV -Pn -T4 -p80,443 192.0.2.10 -oX -
@@ -499,7 +517,7 @@ Sürümler [`.github/workflows/release.yml`](.github/workflows/release.yml)
 tarafından etiket güdümlü olarak yönetilir:
 
 1. `v*` ile eşleşen bir etiket gönderin (örneğin
-   `git tag v0.1.1 && git push origin v0.1.1`).
+   `git tag v0.2.0 && git push origin v0.2.0`).
 2. CI, **macOS arm64**, **macOS x86_64**, **Linux x86_64** ve **Linux arm64**
    (`gcc-aarch64-linux-gnu` çapraz derlemesi) için sürüm ikilileri oluşturur.
 3. Her iş bir tarball, bağımsız bir ikili ve bir SHA-256 sağlama toplamı

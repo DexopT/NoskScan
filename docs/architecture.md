@@ -190,18 +190,26 @@ The current CLI pipeline (`crates/nosk-cli/src/lib.rs`, `run_scan`) is:
    and retries filtered probes up to the retry budget. Only `connect` and `udp`
    are supported by the async engine; the raw engine handles SYN/FIN/NULL/XMAS/
    ACK sweeps for IPv4.
-7. **Correlation and verdicts.** Raw packets are correlated through
+7. **Unified verdict channel.** Raw packets are correlated through
    `StatelessStore`; async probes use the OS verdict and build synthetic
-   `ParsedPacket` evidence. Results are merged into `HostResult`/`PortResult`
-   with provenance (`Active { backend, technique, shard }`).
-8. **Promotion (seam, not yet wired).** `crates/nosk-core/src/promotion.rs`
-   implements `PromotionRule`/`PromotionPolicy`/`PromotionEvent` and is exported
-   from `nosk_core`, but no engine path currently calls it. The designed flow is:
-   stateless responder → promotion event → stateful version/OS/script probes.
-   See [roadmap.md](roadmap.md).
-9. **Service/version detection.** `nosk_probes::detect_services` considers every
-   open, unidentified TCP or UDP port (UDP only when the pack has a matching
-   probe). Candidates run concurrently with a 32-session semaphore and are
+   `ParsedPacket` evidence. Both engines emit a `ScanVerdict { key, state,
+   evidence, provenance, phase }` through one `mpsc` channel. A single merger
+   (`merge_verdict`) assembles every `PortResult` and mutates host port state;
+   probes never construct results directly. Provenance is
+   `Active { backend, technique, shard }`, and `ResponseEvidence.kind` records
+   whether the evidence is `Captured` (raw transport bytes) or
+   `Synthetic { syscall }` (async OS verdict).
+8. **Promotion.** After the sweep is merged, `build_promotions` maps
+   `ScanConfig.promotion` (`on-any-response`, `on-open-only`, `never`) through
+   `PromotionRule`/`PromotionPolicy`, and emits at most one `PromotionEvent` per
+   host with the fastest firing verdict's evidence and `promoted_ports`. The
+   events are advisory: `nosk-core` has no dependency on the probe pack. The CLI
+   reads `ScanOutcome.promotions` and runs the deep phase only for those hosts.
+   With `--promote never` the deep phase is skipped entirely; the sweep results
+   stay complete in `ScanOutcome.hosts`.
+9. **Service/version detection (deep phase).** `nosk_probes::detect_services_where`
+   considers open, unidentified TCP or UDP ports only on hosts accepted by the
+   promotion filter (UDP only when the pack has a matching probe). Candidates run concurrently with a 32-session semaphore and are
    applied back deterministically by index. Per port, the plan is the pack's
    probes for that `(port, protocol)` capped at four; for TCP with no pack probe
    it falls back to the pack's `null`, `http`, and `tls` probes. TCP sends the
@@ -212,7 +220,7 @@ The current CLI pipeline (`crates/nosk-cli/src/lib.rs`, `run_scan`) is:
    Matches and compiled regexes are cached for the scan. The result is
    `Service { name, product, version, cpe, banner, confidence }`; port state is
    never changed by detection.
-10. **OS matching (optional).** `--os` feeds TTL/window observations from the
+10. **OS matching (optional, promoted hosts only).** `--os` feeds TTL/window observations from the
     evidence into `match_os` against the OS pack. Async connect scans expose no
     TTL/window, so the CLI warns that the raw backend is needed for useful OS
     observations. The starter `os.nosk` has 5 signatures, and only TTL/window

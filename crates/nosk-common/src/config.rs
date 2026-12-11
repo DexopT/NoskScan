@@ -695,6 +695,24 @@ pub enum TransportChoice {
     Passive,
 }
 
+/// Host-promotion policy for the two-phase scan pipeline.
+///
+/// A cheap stateless sweep runs first. The promotion policy decides which
+/// responsive hosts are worth handing to the stateful deep phase (service and
+/// OS detection), which is owned by the CLI.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PromotionMode {
+    /// Promote a host when any probe received a response, including a closed
+    /// port reset. This is the historical noskscan behaviour.
+    #[default]
+    OnAnyResponse,
+    /// Promote a host only when the sweep found at least one open port.
+    OnOpenOnly,
+    /// Never promote; the scan is stateless only.
+    Never,
+}
+
 /// Script and WASM module configuration.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -818,6 +836,9 @@ pub struct ScanConfig {
     pub timing: TimingProfile,
     /// Stealth settings.
     pub stealth: StealthProfile,
+    /// Host-promotion policy that decides which sweep responders are handed to
+    /// the stateful deep phase. Defaults to [`PromotionMode::OnAnyResponse`].
+    pub promotion: PromotionMode,
     /// Transport backend choice.
     pub transport: TransportChoice,
     /// Optional interface name; `None` lets the engine choose.
@@ -981,6 +1002,32 @@ mod tests {
         assert_eq!(config.targets.len(), 2);
         assert!(matches!(config.targets[0], TargetSpec::Cidr(_)));
         assert_eq!(config.ports.entries.len(), 3);
+    }
+
+    #[test]
+    fn promotion_mode_defaults_to_on_any_response() {
+        assert_eq!(PromotionMode::default(), PromotionMode::OnAnyResponse);
+        assert_eq!(
+            ScanConfig::default().promotion,
+            PromotionMode::OnAnyResponse
+        );
+    }
+
+    #[test]
+    fn promotion_mode_round_trips_as_kebab_case() {
+        for (mode, text) in [
+            (PromotionMode::OnAnyResponse, "\"on-any-response\""),
+            (PromotionMode::OnOpenOnly, "\"on-open-only\""),
+            (PromotionMode::Never, "\"never\""),
+        ] {
+            let encoded = serde_json::to_string(&mode).expect("serialize");
+            assert_eq!(encoded, text);
+            let decoded: PromotionMode = serde_json::from_str(&encoded).expect("deserialize");
+            assert_eq!(decoded, mode);
+        }
+        let config: ScanConfig =
+            serde_json::from_str(r#"{"promotion":"never"}"#).expect("deserialize config");
+        assert_eq!(config.promotion, PromotionMode::Never);
     }
 
     #[test]

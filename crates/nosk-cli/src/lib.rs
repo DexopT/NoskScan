@@ -6,6 +6,7 @@
 
 #![deny(missing_docs)]
 
+use std::collections::HashSet;
 use std::io::{BufRead, Write};
 use std::net::{IpAddr, Ipv6Addr};
 use std::path::{Path, PathBuf};
@@ -16,12 +17,12 @@ use clap::{ArgAction, Args, Parser, Subcommand};
 use ipnet::Ipv6Net;
 use nosk_common::{
     DelayDistribution, DiscoveryMode, Error, HostState, IpIdStrategy, OutputSink, PortSpec,
-    PortState, ScanConfig, ScanTechnique, SourcePortStrategy, TargetSpec, TimingProfile,
-    TimingTemplate, TransportChoice,
+    PortState, PromotionMode, ScanConfig, ScanTechnique, SourcePortStrategy, TargetSpec,
+    TimingProfile, TimingTemplate, TransportChoice,
 };
 use nosk_core::{HostResult, PortResult, ScanOutcome};
 use nosk_packs::{decode_container, OsPack, PackLoader, ServicePack};
-use nosk_probes::detect_services;
+use nosk_probes::detect_services_where;
 use nosk_tga::{plugin_for, TgaSeed};
 use serde_json::json;
 use tracing::{info, warn};
@@ -174,6 +175,9 @@ struct ScanArgs {
     /// Reports show only open ports by default.
     #[arg(long = "show-all-ports", alias = "all-ports")]
     show_all_ports: bool,
+    /// Promotion policy for the deep phase: on-any-response, on-open-only, never.
+    #[arg(long = "promote", value_name = "MODE")]
+    promote: Option<String>,
     /// Enable OS fingerprint matching.
     #[arg(long = "os", alias = "osscan")]
     os_detect: bool,
@@ -536,6 +540,15 @@ fn parse_sink(value: &str) -> Result<OutputSink> {
     }
 }
 
+fn parse_promotion(value: &str) -> Result<PromotionMode> {
+    match value.to_ascii_lowercase().as_str() {
+        "on-any-response" | "any" => Ok(PromotionMode::OnAnyResponse),
+        "on-open-only" | "open" => Ok(PromotionMode::OnOpenOnly),
+        "never" | "off" => Ok(PromotionMode::Never),
+        other => bail!("unknown promotion mode '{other}' (on-any-response, on-open-only, never)"),
+    }
+}
+
 fn parse_ip_id(value: &str) -> Result<IpIdStrategy> {
     match value.to_ascii_lowercase().as_str() {
         "random" => Ok(IpIdStrategy::Random),
@@ -669,6 +682,9 @@ fn build_config(context: &Context, args: &ScanArgs) -> Result<ScanConfig> {
     if args.no_randomize {
         config.stealth.randomize_order = false;
     }
+    if let Some(mode) = &args.promote {
+        config.promotion = parse_promotion(mode)?;
+    }
     if let Some(seed) = args.seed {
         config.seed = Some(seed);
     }
@@ -798,10 +814,10 @@ fn load_os_pack(context: &Context, directory: &Path) -> Result<Option<OsPack>> {
     }
 }
 
-fn apply_os_matches(hosts: &mut [HostResult], pack: &OsPack) -> usize {
+fn apply_os_matches(hosts: &mut [HostResult], pack: &OsPack, promoted: &HashSet<IpAddr>) -> usize {
     let mut matched = 0usize;
     for host in hosts.iter_mut() {
-        if host.os.is_some() {
+        if host.os.is_some() || !promoted.contains(&host.addr) {
             continue;
         }
         let mut observations: Vec<(String, String)> = Vec::new();
@@ -851,21 +867,38 @@ async fn run_scan(context: &Context, args: &ScanArgs) -> Result<()> {
         .map_err(|err| anyhow!(err.to_string()))?;
     outcome.meta.args = std::env::args().skip(1).collect::<Vec<_>>().join(" ");
 
-    if !args.no_service_detect {
+    let promoted: HashSet<IpAddr> = outcome
+        .promotions
+        .iter()
+        .map(|event| event.target)
+        .collect();
+    info!(
+        promoted = promoted.len(),
+        mode = ?config.promotion,
+        "promotion phase complete"
+    );
+    let deep_enabled = config.promotion != PromotionMode::Never;
+    if !deep_enabled && (!args.no_service_detect || args.os_detect) {
+        warn!("promotion mode 'never': skipping the deep service/OS phase");
+    }
+    if deep_enabled && !args.no_service_detect {
         if let Some(pack) = &pack {
             let timeout = config
                 .timing
                 .max_rtt
                 .clamp(Duration::from_millis(200), Duration::from_secs(5));
-            let identified = detect_services(&mut outcome.hosts, pack, timeout).await;
+            let identified = detect_services_where(&mut outcome.hosts, pack, timeout, |address| {
+                promoted.contains(&address)
+            })
+            .await;
             info!(identified, "service detection complete");
         } else {
             warn!("service detection skipped: no service pack loaded");
         }
     }
-    if args.os_detect {
+    if deep_enabled && args.os_detect {
         if let Some(os_pack) = load_os_pack(context, &pack_dir)? {
-            let matched = apply_os_matches(&mut outcome.hosts, &os_pack);
+            let matched = apply_os_matches(&mut outcome.hosts, &os_pack, &promoted);
             info!(matched, "OS fingerprint matching complete");
             if matched == 0 {
                 warn!(
@@ -1482,6 +1515,7 @@ mod tests {
             ("--service-detect", "detection gate (default-on; -sV alias)"),
             ("--no-service-detect", "detection gate"),
             ("--show-all-ports", "retain_open_ports"),
+            ("--promote", "promotion policy -> deep-phase gating"),
             ("--os", "OS signature matching"),
             ("--mutate", "AI feature gate + config.ai (runtime 0.4.0)"),
             ("--ai-policy", "AI feature gate + config.ai (runtime 0.4.0)"),

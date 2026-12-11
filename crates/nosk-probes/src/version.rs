@@ -79,7 +79,24 @@ pub async fn detect_services(
     pack: &ServicePack,
     timeout: Duration,
 ) -> usize {
-    let candidates = candidates(hosts, pack);
+    detect_services_where(hosts, pack, timeout, |_| true).await
+}
+
+/// Detect services only on hosts accepted by `include`.
+///
+/// This is the promotion-aware entry point: the CLI passes the set of
+/// promoted hosts so deep service probes never touch hosts that did not fire
+/// the sweep promotion policy.
+pub async fn detect_services_where(
+    hosts: &mut [HostResult],
+    pack: &ServicePack,
+    timeout: Duration,
+    include: impl Fn(IpAddr) -> bool,
+) -> usize {
+    let candidates: Vec<Candidate> = candidates(hosts, pack)
+        .into_iter()
+        .filter(|candidate| include(hosts[candidate.host].addr))
+        .collect();
     if candidates.is_empty() {
         return 0;
     }

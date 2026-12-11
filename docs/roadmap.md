@@ -48,13 +48,15 @@ the checklist in [linux.md](linux.md).
 
 ## Partially implemented
 
-1. **[P0] Promotion policy has types but no engine path.**
-   `crates/nosk-core/src/promotion.rs` defines `PromotionRule`,
-   `PromotionPolicy`, `PromotionEvent`, and `promoted_ports`, re-exported from
-   `crates/nosk-core/src/lib.rs`. Nothing calls them: `engine.rs` runs discovery,
-   a flat scan, then service detection. There is no promotion channel, no
-   stateful version/OS/script queue, and no `/24`-with-3-promotions integration
-   test. This is the specification's stated differentiator.
+1. **[RESOLVED in 0.2.0] Promotion policy is wired end to end.**
+   Both engines emit `ScanVerdict` events through one channel, one merger
+   assembles every `PortResult`, and `build_promotions` maps
+   `PromotionMode` → `PromotionRule` → `PromotionPolicy`, emitting at most one
+   `PromotionEvent` per host with `promoted_ports`. The CLI consumes
+   `ScanOutcome.promotions` and runs service/OS detection only for promoted
+   hosts (`--promote on-any-response|on-open-only|never`). Remaining debt: the
+   deep phase still uses async OS sockets rather than a `StatefulStore`-backed
+   packet path, and `ScanPhase::Deep` is reserved but not emitted yet.
 2. **[P0] OS fingerprinting has the matcher but not the probe suite.**
    `crates/nosk-probes/src/os.rs` matches supplied observations against the pack;
    the spec's 16-probe set (SEQ/OPS/WIN/ECN/T1–T7/U1/IE) is not implemented.
@@ -151,17 +153,19 @@ the checklist in [linux.md](linux.md).
 
 ## Suggested order
 
-1. P0: decide the promotion story. If 0.1 is "async + raw + Linux L2 discovery
-   scanner", say so in README/release notes and keep promotion on the roadmap;
-   if the differentiator is the selling point, wire `PromotionPolicy` into a
-   two-phase scan and add the integration test.
+1. ~~P0: decide the promotion story.~~ **Done in 0.2.0**: `ScanVerdict` channel,
+   one merger, per-host `PromotionEvent`s, CLI deep-phase gating
+   (`--promote ...`), and integration tests. Remaining: move the deep phase from
+   CLI-orchestrated async probes to a `StatefulStore`-backed engine path and emit
+   `ScanPhase::Deep`.
 2. P0: the OS probe suite and a larger signed `os.nosk` before claiming OS
    fingerprinting; `service.nosk` is now broad enough (50 probes) for a
    service-detection claim with the hard/soft confidence split.
 3. P1: validate Linux L2/ARP/ICMP on real hardware (and in CI via a Linux runner
    job), then expose `L2Transport` as a selectable backend if L2 scanning is a
    goal.
-4. P1: WASM runtime or remove the `wasm` default feature from release packaging
+4. P1: WASM runtime (the `wasm` feature is now opt-in, so release packaging no
+   longer advertises an executor it lacks) or remove the feature entirely;
    claims; ONNX policy if AI is advertised.
 5. P2: DTD test, streaming sinks, benchmarks, Windows note, examples.
 

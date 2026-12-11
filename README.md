@@ -1,13 +1,12 @@
 # NoskScan (`nosk`)
 
-**A fast, async-first IPv4 scanner with raw-socket SYN/UDP, Linux layer-2
-discovery, signed fingerprint packs, and Nmap-compatible output.**
+**A capability-aware network scanner written in Rust. Stateful when it matters,
+stateless when it does not.**
 
-> Promotion-based two-phase scanning (the original "stateful when it matters"
-> design) is not in this release: the sweep, scan, and detection phases run in a
-> single pass. The promotion policy and stateful correlation store exist in
-> `nosk-core` and are unit-tested; wiring them into the engine is the 0.2.0
-> milestone tracked in [docs/roadmap.md](docs/roadmap.md).
+A fast stateless sweep finds responsive hosts and ports; only the hosts that
+fire the promotion policy are escalated to the deep service/version and OS
+phase. Every verdict flows through one engine-wide channel, so provenance and
+evidence are consistent regardless of transport.
 
 [![CI](https://github.com/DexopT/NoskScan/actions/workflows/ci.yml/badge.svg)](https://github.com/DexopT/NoskScan/actions/workflows/ci.yml)
 [![Release](https://github.com/DexopT/NoskScan/actions/workflows/release.yml/badge.svg)](https://github.com/DexopT/NoskScan/actions/workflows/release.yml)
@@ -22,10 +21,11 @@ with a raw IPv4 packet engine, native Linux layer-2/ARP discovery, ICMP echo
 discovery, signed fingerprint packs, and six report formats — all behind one
 `nosk` binary.
 
-The current pipeline is discovery → flat port scan → service/version detection,
-with every phase sharing the same capability-aware transport layer. Capabilities
-are always declared explicitly by each backend, and missing capabilities produce
-a descriptive error instead of silent emulation.
+The pipeline is discovery → **sweep** → **promotion** → **deep phase**
+(service/version and OS detection only for promoted hosts), with every phase
+sharing the same capability-aware transport layer. Capabilities are always
+declared explicitly by each backend, and missing capabilities produce a
+descriptive error instead of silent emulation.
 
 > ⚠️ **Use NoskScan only against systems you own or have explicit written
 > permission to test.** Unauthorized port scanning may be illegal in your
@@ -58,6 +58,10 @@ a descriptive error instead of silent emulation.
 
 ## Highlights
 
+- **Promotion pipeline.** A unified `ScanVerdict` channel feeds one merger; the
+  promotion policy (`--promote on-any-response|on-open-only|never`) decides which
+  hosts receive slow service/version and OS probes. `--promote never` keeps the
+  scan sweep-only.
 - **Multiple transports behind one trait.** Async OS sockets, raw IPv4
   (`IPPROTO_RAW`), and Linux `AF_PACKET` layer 2, each declaring precise
   `TransportCaps` (raw, spoofing, layer-2, passive, batch size).
@@ -128,10 +132,10 @@ Download the file matching your platform from the
 
 ```sh
 # Example: macOS arm64
-curl -LO https://github.com/DexopT/NoskScan/releases/latest/download/noskscan-0.1.1-aarch64-apple-darwin.tar.gz
-shasum -a 256 -c noskscan-0.1.1-aarch64-apple-darwin.tar.gz.sha256
-tar -xzf noskscan-0.1.1-aarch64-apple-darwin.tar.gz
-sudo install -m 0755 noskscan-0.1.1-aarch64-apple-darwin/bin/nosk /usr/local/bin/nosk
+curl -LO https://github.com/DexopT/NoskScan/releases/latest/download/noskscan-0.2.0-aarch64-apple-darwin.tar.gz
+shasum -a 256 -c noskscan-0.2.0-aarch64-apple-darwin.tar.gz.sha256
+tar -xzf noskscan-0.2.0-aarch64-apple-darwin.tar.gz
+sudo install -m 0755 noskscan-0.2.0-aarch64-apple-darwin/bin/nosk /usr/local/bin/nosk
 nosk --version
 ```
 
@@ -167,7 +171,7 @@ The default build is deliberately honest about what it can execute:
 
 ```console
 $ nosk --version
-nosk 0.1.1 (features: raw,async)
+nosk 0.2.0 (features: raw,async)
 ```
 
 The minimal build remains supported and is what CI verifies:
@@ -176,16 +180,21 @@ The minimal build remains supported and is what CI verifies:
 cargo build --release --locked --no-default-features --features async,raw
 ```
 
-### Coming in 0.2.0
+### What 0.2.0 adds
 
-The next milestone makes the original design real:
+- **Unified verdict channel**: both the raw and async engines emit `ScanVerdict`
+  events through one channel; a single merger assembles every `PortResult`, so
+  provenance and evidence cannot drift between transports.
+- **ZMap-style permutation** applied to both sweeps, reproducible with `--seed`.
+- **Promotion pipeline**: `--promote on-any-response` (default),
+  `--promote on-open-only`, or `--promote never`. The deep service/version and
+  OS phase runs only for promoted hosts, and `nosk` logs the promoted count.
+- **Evidence fidelity**: `Captured` (raw bytes seen on a socket) vs
+  `Synthetic { syscall }` (OS verdict), surfaced by `--explain`.
 
-- a **unified verdict channel** shared by the raw and async engines;
-- **ZMap-style permutation** applied to the sweep (reproducible with `--seed`);
-- the **promotion pipeline** (`--promote on-any-response|on-open-only|never`) so
-  only responsive/interesting hosts receive slow version/OS probes;
-- **evidence fidelity** split into `Captured` (raw bytes) vs `Synthetic
-  { syscall }` (OS verdict), surfaced by `--explain`.
+The engine-side deep phase still runs in the CLI (which owns the probe pack);
+`nosk-core` emits promotions and the complete sweep results. See
+[docs/roadmap.md](docs/roadmap.md) for the exact remaining gaps.
 
 ### Package a release locally
 
@@ -227,6 +236,10 @@ nosk scan 192.0.2.10 -p 22,80,443 -s connect
 
 # 4. Include closed/filtered ports in the report (open-only is the default).
 nosk scan 192.0.2.10 -p 22,80,443 -s connect --show-all-ports
+
+# 4b. Promotion policy: deep probes only for hosts that fire the rule.
+nosk scan 192.0.2.0/24 -p 22,80,443 --promote on-open-only
+nosk scan 192.0.2.10 -p 22,80,443 --promote never   # sweep only
 
 # 5. Nmap style is accepted; the `scan` subcommand is optional.
 nosk -sV -Pn -T4 -p80,443 192.0.2.10 -oX -
@@ -424,7 +437,7 @@ Eleven library crates plus the CLI binary, with a strict dependency direction:
 | --- | --- |
 | `nosk-common` | Configuration, domain types, errors, logging, metrics |
 | `nosk-transport` | `Transport` trait, async sockets, raw IPv4, Linux `AF_PACKET` L2/ARP, ICMP discovery, interface enumeration/binding |
-| `nosk-core` | Planner, scheduler, correlation stores, promotion types, async/raw engines, discovery |
+| `nosk-core` | Planner, scheduler, correlation stores, unified verdict channel, promotion pipeline, async/raw engines, discovery |
 | `nosk-probes` | Service/version detection and OS signature matching |
 | `nosk-packs` | Signed pack format, Ed25519 verification, loader |
 | `nosk-report` | Normal, XML, JSON-lines, CSV, SARIF, and grep sinks |
@@ -476,7 +489,7 @@ cargo check --workspace --all-targets --target aarch64-unknown-linux-gnu
 Releases are tag-driven by
 [`.github/workflows/release.yml`](.github/workflows/release.yml):
 
-1. Push a tag matching `v*` (for example `git tag v0.1.1 && git push origin v0.1.1`).
+1. Push a tag matching `v*` (for example `git tag v0.2.0 && git push origin v0.2.0`).
 2. CI builds release binaries for **macOS arm64**, **macOS x86_64**, **Linux
    x86_64**, and **Linux arm64** (`gcc-aarch64-linux-gnu` cross-compile).
 3. Each job packages a tarball, a standalone binary, and a SHA-256 checksum.
@@ -498,8 +511,10 @@ Local packaging uses the same script:
 NoskScan is honest about what is and is not implemented. The full, source-linked
 gap analysis lives in [docs/roadmap.md](docs/roadmap.md). The main items:
 
-- **Promotion pipeline**: `PromotionPolicy` types exist and are unit-tested, but
-  the engine still runs discovery, scanning, and detection in one pass.
+- **Promotion pipeline**: wired end to end as of 0.2.0 (unified verdict channel,
+  per-host promotion events, deep-phase gating). Remaining debt: the deep phase
+  still uses async OS sockets rather than a `StatefulStore`-backed packet path,
+  and `ScanPhase::Deep` is reserved but not emitted yet.
 - **OS fingerprinting**: the matcher works; the specification's 16-probe
   OS suite is not implemented, and the starter `os.nosk` has 5 signatures.
 - **AF_XDP and passive pcap**: declared feature flags, no backends compiled.

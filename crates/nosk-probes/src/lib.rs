@@ -9,4 +9,4 @@ pub mod os;
 pub mod version;
 
 pub use os::match_os;
-pub use version::detect_services;
+pub use version::{detect_services, detect_services_where};

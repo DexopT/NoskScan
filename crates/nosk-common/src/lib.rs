@@ -14,9 +14,9 @@ pub mod types;
 
 pub use config::{
     AiConfig, DelayDistribution, DiscoveryConfig, DiscoveryMode, IpIdStrategy, OutputConfig,
-    OutputSink, PacksConfig, PortEntry, PortSpec, ScanConfig, ScriptConfig, SourcePortStrategy,
-    StealthProfile, TargetSpec, TgaAlgorithm, TgaConfig, TimingProfile, TimingTemplate,
-    TransportChoice,
+    OutputSink, PacksConfig, PortEntry, PortSpec, PromotionMode, ScanConfig, ScriptConfig,
+    SourcePortStrategy, StealthProfile, TargetSpec, TgaAlgorithm, TgaConfig, TimingProfile,
+    TimingTemplate, TransportChoice,
 };
 pub use error::{Error, Result};
 pub use metrics::{Metrics, MetricsSnapshot};

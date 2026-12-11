@@ -6,7 +6,7 @@ use std::time::{Duration, SystemTime};
 use nosk_common::{HostState, MacAddr, PortState, Protocol};
 use serde::{Deserialize, Serialize};
 
-use crate::correlation::ResponseEvidence;
+use crate::correlation::{ProbeKey, ResponseEvidence};
 
 /// Why a result exists and which subsystem produced it.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -116,6 +116,38 @@ pub struct PortResult {
     pub evidence: ResponseEvidence,
     /// Result provenance.
     pub provenance: Provenance,
+}
+
+/// Which phase of the two-phase scan produced a verdict.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub enum ScanPhase {
+    /// Cheap stateless sweep across the full target and port set.
+    Sweep,
+    /// Stateful deep phase, run only for hosts promoted by the sweep.
+    ///
+    /// Reserved for a future engine-side deep phase. The CLI currently owns
+    /// deep probing, so the engine emits [`ScanPhase::Sweep`] only.
+    Deep,
+}
+
+/// A single verdict emitted by a scan worker toward the result merger.
+///
+/// Verdicts travel through the engine's internal channel so that every backend
+/// assembles [`PortResult`] values in exactly one place. This type is distinct
+/// from [`crate::correlation::Verdict`]; the correlation stores keep their own
+/// verdict type.
+#[derive(Clone, Debug)]
+pub struct ScanVerdict {
+    /// Identity of the probe that produced the verdict.
+    pub key: ProbeKey,
+    /// Classified port state.
+    pub state: PortState,
+    /// Evidence that decided the state, carried through unchanged.
+    pub evidence: ResponseEvidence,
+    /// Why this result exists and which subsystem produced it.
+    pub provenance: Provenance,
+    /// Phase that produced the verdict.
+    pub phase: ScanPhase,
 }
 
 /// A host found by the discovery phase.

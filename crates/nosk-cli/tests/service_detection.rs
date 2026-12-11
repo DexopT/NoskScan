@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use nosk_common::{HostState, PortState, Protocol};
 use nosk_core::{HostResult, ParsedPacket, PortResult, Provenance, ResponseEvidence};
 use nosk_packs::{PackLoader, PortRange, ServiceMatch, ServicePack, ServiceProbe};
-use nosk_probes::detect_services;
+use nosk_probes::{detect_services, detect_services_where};
 use tokio::io::AsyncWriteExt;
 use tokio::net::{TcpListener, UdpSocket};
 
@@ -403,4 +403,43 @@ async fn committed_pack_covers_expected_services() {
     assert_eq!(tls.len(), 1);
     assert!(tls[0].ports.is_empty());
     assert!(!pack.probes_by_name("http").is_empty());
+}
+
+#[tokio::test]
+async fn detection_can_be_restricted_to_promoted_hosts() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static CONNECTIONS: AtomicUsize = AtomicUsize::new(0);
+
+    // A minimal HTTP responder on loopback.
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+    listener.set_nonblocking(true).expect("nonblocking");
+    let port = listener.local_addr().expect("addr").port();
+    tokio::spawn(async move {
+        let listener = TcpListener::from_std(listener).expect("adopt");
+        loop {
+            let Ok((mut stream, _)) = listener.accept().await else {
+                break;
+            };
+            CONNECTIONS.fetch_add(1, Ordering::Relaxed);
+            let _ = stream
+                .write_all(b"HTTP/1.1 200 OK\r\nServer: promoted/1.0\r\n\r\n")
+                .await;
+        }
+    });
+
+    let pack = committed_pack();
+    let mut excluded = vec![loopback_host(&[(port, Protocol::Tcp, PortState::Open)])];
+    let identified =
+        detect_services_where(&mut excluded, &pack, Duration::from_millis(500), |_| false).await;
+    assert_eq!(identified, 0);
+    assert!(service_for(&excluded[0], port).is_none());
+
+    let mut included = vec![loopback_host(&[(port, Protocol::Tcp, PortState::Open)])];
+    let identified =
+        detect_services_where(&mut included, &pack, Duration::from_millis(500), |_| true).await;
+    assert_eq!(identified, 1);
+    assert_eq!(
+        service_for(&included[0], port).map(|service| service.name.as_str()),
+        Some("http")
+    );
 }

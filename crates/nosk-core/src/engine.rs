@@ -5,6 +5,7 @@ use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
+use nosk_common::config::PromotionMode;
 use nosk_common::{
     DiscoveryMode, Error, HostState, Interface, IpIdStrategy, PortState, Protocol, Result,
     ScanConfig, ScanTechnique, SourcePortStrategy, TimingProfile, TransportChoice,
@@ -13,14 +14,18 @@ use nosk_transport::{
     arp_discover, icmp_echo_discover, interfaces, is_privileged, select_interface, tcp_probe,
     udp_probe, TransportCaps,
 };
-use tokio::sync::Semaphore;
+use tokio::sync::{mpsc, Semaphore};
 use tokio::task::JoinSet;
 use tracing::{debug, warn};
 
-use crate::correlation::{ResponseEvidence, Verdict};
+use crate::correlation::{ProbeKey, ResponseEvidence, Verdict};
 use crate::packet::ParsedPacket;
 use crate::planner::{expand_ports, TargetSet};
-use crate::result::{DiscoveredHost, HostResult, PortResult, Provenance, ScanMeta, ScanSummary};
+use crate::promotion::{PromotionEvent, PromotionPolicy, PromotionRule};
+use crate::result::{
+    DiscoveredHost, HostResult, PortResult, Provenance, ScanMeta, ScanPhase, ScanSummary,
+    ScanVerdict,
+};
 use crate::scheduler::{AimdController, DelaySampler, TokenBucket};
 
 /// The result of a complete scan.
@@ -32,6 +37,15 @@ pub struct ScanOutcome {
     pub meta: ScanMeta,
     /// Summary counters.
     pub summary: ScanSummary,
+    /// Hosts that fired the promotion policy during the sweep, sorted by address.
+    ///
+    /// Promotions are advisory: `nosk-core` never runs version detection or OS
+    /// probing, so the CLI consumes these events and runs its own deep phase
+    /// (service and OS detection) only for promoted hosts. The sweep results in
+    /// [`Self::hosts`] stay complete. Each host appears at most once;
+    /// [`PromotionEvent::promoted_ports`] lists the ports worth deep probing and
+    /// is empty when promotion fired on a closed-only response.
+    pub promotions: Vec<PromotionEvent>,
     /// Backend selected for the scan.
     pub backend: &'static str,
     /// Interface selected for the scan.
@@ -228,14 +242,11 @@ async fn run_async(config: &ScanConfig, top_ports: &[u16]) -> Result<ScanOutcome
     }
 
     let mut hosts: HashMap<IpAddr, HostResult> = HashMap::new();
-    for discovered in &live {
-        let mut host = HostResult::new(discovered.addr, HostState::Up);
-        host.mac = discovered.mac;
-        hosts.insert(discovered.addr, host);
-    }
+    merge_discovered(&mut hosts, &live);
 
+    let (verdict_tx, mut verdict_rx) = mpsc::unbounded_channel::<ScanVerdict>();
     let semaphore = Arc::new(Semaphore::new(parallelism));
-    let mut tasks: JoinSet<(IpAddr, PortResult)> = JoinSet::new();
+    let mut tasks: JoinSet<()> = JoinSet::new();
     let mut jobs: Vec<(IpAddr, u16, Protocol, ScanTechnique)> = Vec::new();
     for discovered in &live {
         for (proto, port) in &ports {
@@ -259,22 +270,27 @@ async fn run_async(config: &ScanConfig, top_ports: &[u16]) -> Result<ScanOutcome
         }
         bucket.acquire(1).await;
         aimd.record_sent(1);
+        let verdict_tx = verdict_tx.clone();
         tasks.spawn(async move {
             let _permit = permit;
-            let result = probe_port(address, port, proto, technique, timeout, retries).await;
-            (address, result)
+            let verdict = probe_port(address, port, proto, technique, timeout, retries).await;
+            if verdict_tx.send(verdict).is_err() {
+                warn!(target = %address, port, "verdict channel closed; dropping verdict");
+            }
         });
     }
 
     while let Some(joined) = tasks.join_next().await {
-        match joined {
-            Ok((address, port_result)) => {
-                if let Some(host) = hosts.get_mut(&address) {
-                    host.upsert_port(port_result);
-                }
-            }
-            Err(err) => warn!(error = %err, "probe task failed"),
+        if let Err(err) = joined {
+            warn!(error = %err, "probe task failed");
         }
+        drain_verdicts(&mut hosts, &mut verdict_rx);
+    }
+    // Every worker has finished and dropped its sender, so the channel is
+    // closed and this drains the tail without blocking.
+    drop(verdict_tx);
+    while let Some(verdict) = verdict_rx.recv().await {
+        merge_verdict(&mut hosts, verdict);
     }
 
     let mut hosts: Vec<HostResult> = hosts.into_values().collect();
@@ -294,6 +310,7 @@ async fn run_async(config: &ScanConfig, top_ports: &[u16]) -> Result<ScanOutcome
         elapsed,
         exit_code: 0,
     };
+    let promotions = build_promotions(config.promotion, &hosts);
     let meta = ScanMeta {
         version: format!("noskscan {}", env!("CARGO_PKG_VERSION")),
         args: String::new(),
@@ -305,6 +322,7 @@ async fn run_async(config: &ScanConfig, top_ports: &[u16]) -> Result<ScanOutcome
         hosts,
         meta,
         summary,
+        promotions,
         backend: backend.name,
         interface: interface.name,
     })
@@ -331,7 +349,7 @@ async fn probe_port(
     technique: ScanTechnique,
     timeout: Duration,
     retries: u8,
-) -> PortResult {
+) -> ScanVerdict {
     let destination = SocketAddr::new(address, port);
     let attempts = u16::from(retries) + 1;
     let (state, rtt, detail, banner) = match proto {
@@ -365,18 +383,22 @@ async fn probe_port(
     };
     let mut evidence = ResponseEvidence::new(&parsed, detail, rtt).as_synthetic(syscall);
     evidence.raw = banner;
-    PortResult {
-        port,
-        proto,
+    ScanVerdict {
+        key: ProbeKey {
+            dst_ip: address,
+            dst_port: port,
+            src_port: 0,
+            proto,
+            technique,
+        },
         state,
-        service: None,
-        rtt: Some(rtt),
         evidence,
         provenance: Provenance::Active {
             backend: "async".to_string(),
             technique: technique.as_str().to_string(),
             shard: 0,
         },
+        phase: ScanPhase::Sweep,
     }
 }
 
@@ -762,22 +784,22 @@ pub async fn run_raw(config: &ScanConfig, top_ports: &[u16]) -> Result<ScanOutco
         }
     }
     if config.stealth.randomize_order {
-        use crate::correlation::stateless::Permutation;
-        let permutation = Permutation::new(jobs_vec.len() as u64, sweep_seed);
-        let mut ordered = Vec::with_capacity(jobs_vec.len());
-        for index in 0..jobs_vec.len() as u64 {
-            if let Some(job) = jobs_vec.get(permutation.permute(index) as usize) {
-                ordered.push(*job);
-            }
-        }
-        jobs_vec = ordered;
+        // Both engines shuffle through [`shuffle_jobs`], so a fixed `--seed`
+        // reproduces the exact dispatch order on either backend.
+        shuffle_jobs(&mut jobs_vec, sweep_seed);
     }
     let mut jobs: VecDeque<(ProbeKey, u32)> = jobs_vec.into();
     let total_jobs = jobs.len();
+    let discovered: Vec<DiscoveredHost> = targets
+        .iter()
+        .map(|addr| DiscoveredHost {
+            addr: *addr,
+            mac: None,
+        })
+        .collect();
     let mut hosts: HashMap<IpAddr, HostResult> = HashMap::new();
-    for address in &targets {
-        hosts.insert(*address, HostResult::new(*address, HostState::Up));
-    }
+    merge_discovered(&mut hosts, &discovered);
+    let (verdict_tx, mut verdict_rx) = mpsc::unbounded_channel::<ScanVerdict>();
     let mut ip_id_counter: u16 = rng.gen();
     let mut buffer = vec![0u8; 1 << 20];
     let mut completed = 0usize;
@@ -821,7 +843,7 @@ pub async fn run_raw(config: &ScanConfig, top_ports: &[u16]) -> Result<ScanOutco
                     warn!(error = %err, target = %key.dst_ip, port = key.dst_port, "raw probe send failed");
                     let evidence =
                         ResponseEvidence::synthetic(&key, "raw.send_failed", Duration::ZERO);
-                    record_verdict(&mut hosts, key, Verdict::Filtered { evidence });
+                    emit_raw_verdict(&verdict_tx, key, Verdict::Filtered { evidence });
                     completed += 1;
                 }
             }
@@ -838,7 +860,7 @@ pub async fn run_raw(config: &ScanConfig, top_ports: &[u16]) -> Result<ScanOutco
                             proto: Protocol::Tcp,
                             technique,
                         };
-                        record_verdict(&mut hosts, key, verdict);
+                        emit_raw_verdict(&verdict_tx, key, verdict);
                         completed += 1;
                     }
                 }
@@ -846,16 +868,21 @@ pub async fn run_raw(config: &ScanConfig, top_ports: &[u16]) -> Result<ScanOutco
         }
         let now = Instant::now();
         for (handle, verdict) in store.reap(now) {
-            record_verdict(&mut hosts, handle.key, verdict);
+            emit_raw_verdict(&verdict_tx, handle.key, verdict);
             completed += 1;
         }
+        drain_verdicts(&mut hosts, &mut verdict_rx);
         if Instant::now() > hard_deadline {
             break;
         }
         tokio::task::yield_now().await;
     }
     for (handle, verdict) in store.reap(Instant::now() + timeout + Duration::from_secs(1)) {
-        record_verdict(&mut hosts, handle.key, verdict);
+        emit_raw_verdict(&verdict_tx, handle.key, verdict);
+    }
+    drop(verdict_tx);
+    while let Some(verdict) = verdict_rx.recv().await {
+        merge_verdict(&mut hosts, verdict);
     }
     let mut hosts: Vec<HostResult> = hosts.into_values().collect();
     for host in &mut hosts {
@@ -881,6 +908,7 @@ pub async fn run_raw(config: &ScanConfig, top_ports: &[u16]) -> Result<ScanOutco
         elapsed,
         exit_code: 0,
     };
+    let promotions = build_promotions(config.promotion, &hosts);
     let meta = ScanMeta {
         version: format!("noskscan {}", env!("CARGO_PKG_VERSION")),
         args: String::new(),
@@ -892,6 +920,7 @@ pub async fn run_raw(config: &ScanConfig, top_ports: &[u16]) -> Result<ScanOutco
         hosts,
         meta,
         summary,
+        promotions,
         backend: "raw",
         interface: interface.name,
     })
@@ -938,28 +967,159 @@ fn select_ip_id(strategy: IpIdStrategy, rng: &mut impl rand::Rng, counter: &mut 
     }
 }
 
-fn record_verdict(
-    hosts: &mut std::collections::HashMap<IpAddr, HostResult>,
-    key: crate::correlation::ProbeKey,
+/// Initialize the host map from discovery results.
+///
+/// Returns the discovered addresses in input order. This is the only place a
+/// [`HostResult`] is created during a scan.
+fn merge_discovered(
+    hosts: &mut HashMap<IpAddr, HostResult>,
+    discovered: &[DiscoveredHost],
+) -> Vec<IpAddr> {
+    let mut addresses = Vec::with_capacity(discovered.len());
+    for host in discovered {
+        addresses.push(host.addr);
+        let mut result = HostResult::new(host.addr, HostState::Up);
+        result.mac = host.mac;
+        hosts.insert(host.addr, result);
+    }
+    addresses
+}
+
+/// Merge one pipeline verdict into the host results.
+///
+/// This is the single site that assembles a [`PortResult`] and the single place
+/// a verdict mutates [`HostResult`] port state. For a `(port, protocol)` tuple
+/// the first non-filtered verdict wins; a filtered verdict only fills a slot
+/// that no other verdict claimed.
+fn merge_verdict(hosts: &mut HashMap<IpAddr, HostResult>, verdict: ScanVerdict) {
+    let Some(host) = hosts.get_mut(&verdict.key.dst_ip) else {
+        debug!(target = %verdict.key.dst_ip, "verdict for undiscovered host dropped");
+        return;
+    };
+    let result = PortResult {
+        port: verdict.key.dst_port,
+        proto: verdict.key.proto,
+        state: verdict.state,
+        service: None,
+        rtt: Some(verdict.evidence.rtt),
+        evidence: verdict.evidence,
+        provenance: verdict.provenance,
+    };
+    if let Some(existing) = host
+        .ports
+        .iter_mut()
+        .find(|entry| entry.port == result.port && entry.proto == result.proto)
+    {
+        if existing.state == PortState::Filtered && result.state != PortState::Filtered {
+            *existing = result;
+        }
+        return;
+    }
+    host.ports.push(result);
+    host.ports
+        .sort_by_key(|entry| (entry.port, entry.proto.number()));
+}
+
+/// Drain every verdict currently queued on the channel into the host map.
+fn drain_verdicts(
+    hosts: &mut HashMap<IpAddr, HostResult>,
+    verdicts: &mut mpsc::UnboundedReceiver<ScanVerdict>,
+) {
+    while let Ok(verdict) = verdicts.try_recv() {
+        merge_verdict(hosts, verdict);
+    }
+}
+
+/// Turn a correlation verdict into a pipeline verdict for the raw backend.
+///
+/// The evidence is carried through unchanged: raw verdicts always hold captured
+/// packets, including the synthetic evidence created when a send fails.
+fn emit_raw_verdict(
+    verdict_tx: &mpsc::UnboundedSender<ScanVerdict>,
+    key: ProbeKey,
     verdict: Verdict,
 ) {
-    let evidence = verdict.evidence().clone();
-    let result = PortResult {
-        port: key.dst_port,
-        proto: key.proto,
-        state: verdict.state(),
-        service: None,
-        rtt: Some(evidence.rtt),
-        evidence,
+    let state = verdict.state();
+    let scan_verdict = ScanVerdict {
+        key,
+        state,
+        evidence: verdict.into_evidence(),
         provenance: Provenance::Active {
             backend: "raw".to_string(),
             technique: key.technique.as_str().to_string(),
             shard: 0,
         },
+        phase: ScanPhase::Sweep,
     };
-    if let Some(host) = hosts.get_mut(&key.dst_ip) {
-        host.upsert_port(result);
+    if verdict_tx.send(scan_verdict).is_err() {
+        warn!(target = %key.dst_ip, port = key.dst_port, "verdict channel closed; dropping verdict");
     }
+}
+
+/// Ports a promoted host should be deep-probed on, sorted and deduplicated.
+///
+/// `OnAnyResponse` selects every port that answered and is not conclusively
+/// closed (open, open|filtered, unfiltered); a host that only answered with
+/// resets therefore has no ports to deep-probe. `OnOpenOnly` selects open ports
+/// only. `Never` selects nothing.
+fn promotion_ports(rule: PromotionRule, ports: &[PortResult]) -> Vec<u16> {
+    let mut selected: Vec<u16> = ports
+        .iter()
+        .filter(|port| match rule {
+            PromotionRule::OnAnyResponse => {
+                !matches!(port.state, PortState::Filtered | PortState::Closed)
+            }
+            PromotionRule::OnOpenOnly => port.state == PortState::Open,
+            PromotionRule::OnFastResponders(_) => port.state == PortState::Open,
+            PromotionRule::Never => false,
+        })
+        .map(|port| port.port)
+        .collect();
+    selected.sort_unstable();
+    selected.dedup();
+    selected
+}
+
+/// Build at most one promotion event per host from the merged sweep results.
+///
+/// The policy is evaluated per port after the sweep verdicts have been merged.
+/// The event carries the evidence of the firing verdict with the lowest RTT
+/// (ties keep the lowest port because port results are sorted) and the ports
+/// worth deep probing. At most one event is emitted per host and events are
+/// sorted by target address so output is deterministic. `PromotionMode::Never`
+/// produces no events at all.
+///
+/// The engine does not run any deep phase: the events are advisory and the CLI
+/// owns service and OS detection for promoted hosts.
+fn build_promotions(mode: PromotionMode, hosts: &[HostResult]) -> Vec<PromotionEvent> {
+    let rule = PromotionRule::from(mode);
+    let policy = PromotionPolicy::new(rule);
+    let mut events = Vec::new();
+    for host in hosts {
+        let mut best: Option<&PortResult> = None;
+        for port in &host.ports {
+            if !policy.should_promote_port(port.state, port.evidence.rtt) {
+                continue;
+            }
+            let better = match best {
+                None => true,
+                Some(current) => port.evidence.rtt < current.evidence.rtt,
+            };
+            if better {
+                best = Some(port);
+            }
+        }
+        let Some(best) = best else {
+            continue;
+        };
+        events.push(PromotionEvent {
+            target: host.addr,
+            evidence: best.evidence.clone(),
+            promoted_ports: promotion_ports(rule, &host.ports),
+        });
+    }
+    events.sort_by_key(|event| event.target);
+    events
 }
 
 /// Return `true` when a raw backend could be selected on this host.
@@ -1151,5 +1311,267 @@ mod tests {
         let mut sorted = first.clone();
         sorted.sort_unstable();
         assert_eq!(sorted, (0..64).collect::<Vec<u32>>());
+    }
+
+    #[test]
+    fn shuffle_seed_changes_dispatch_order() {
+        let mut first: Vec<u32> = (0..64).collect();
+        let mut second: Vec<u32> = (0..64).collect();
+        shuffle_jobs(&mut first, 42);
+        shuffle_jobs(&mut second, 43);
+        assert_ne!(first, second);
+    }
+
+    fn test_verdict(addr: &str, port: u16, state: PortState, rtt: Duration) -> ScanVerdict {
+        let dst_ip: IpAddr = addr.parse().expect("address");
+        let key = ProbeKey {
+            dst_ip,
+            dst_port: port,
+            src_port: 0,
+            proto: Protocol::Tcp,
+            technique: ScanTechnique::Connect,
+        };
+        let evidence = ResponseEvidence::new(&ParsedPacket::default(), state.as_str(), rtt);
+        ScanVerdict {
+            key,
+            state,
+            evidence,
+            provenance: Provenance::Active {
+                backend: "test".to_string(),
+                technique: "connect".to_string(),
+                shard: 0,
+            },
+            phase: ScanPhase::Sweep,
+        }
+    }
+
+    fn host_map(addr: &str) -> HashMap<IpAddr, HostResult> {
+        let address: IpAddr = addr.parse().expect("address");
+        let mut hosts = HashMap::new();
+        merge_discovered(
+            &mut hosts,
+            &[DiscoveredHost {
+                addr: address,
+                mac: None,
+            }],
+        );
+        hosts
+    }
+
+    fn hosts_for(entries: &[(&str, &[(u16, PortState)])]) -> Vec<HostResult> {
+        let mut hosts: HashMap<IpAddr, HostResult> = HashMap::new();
+        for (addr, ports) in entries {
+            let address: IpAddr = addr.parse().expect("address");
+            merge_discovered(
+                &mut hosts,
+                &[DiscoveredHost {
+                    addr: address,
+                    mac: None,
+                }],
+            );
+            for (port, state) in *ports {
+                merge_verdict(
+                    &mut hosts,
+                    test_verdict(addr, *port, *state, Duration::from_millis(1)),
+                );
+            }
+        }
+        let mut hosts: Vec<HostResult> = hosts.into_values().collect();
+        hosts.sort_by_key(|host| host.addr);
+        hosts
+    }
+
+    #[test]
+    fn merge_keeps_first_non_filtered_verdict() {
+        let addr = "192.0.2.10";
+        let mut hosts = host_map(addr);
+        merge_verdict(
+            &mut hosts,
+            test_verdict(addr, 80, PortState::Open, Duration::from_millis(2)),
+        );
+        merge_verdict(
+            &mut hosts,
+            test_verdict(addr, 80, PortState::Closed, Duration::from_millis(9)),
+        );
+        merge_verdict(
+            &mut hosts,
+            test_verdict(addr, 80, PortState::Filtered, Duration::ZERO),
+        );
+
+        let host = hosts
+            .get(&addr.parse::<IpAddr>().expect("address"))
+            .expect("host");
+        assert_eq!(host.ports.len(), 1, "one result per (port, protocol) tuple");
+        let port = &host.ports[0];
+        assert_eq!(
+            port.state,
+            PortState::Open,
+            "first non-filtered verdict wins"
+        );
+        assert_eq!(port.evidence.rtt, Duration::from_millis(2));
+        assert_eq!(port.evidence.matched_on, "open");
+        assert_eq!(port.rtt, Some(Duration::from_millis(2)));
+        assert!(matches!(
+            &port.provenance,
+            Provenance::Active { backend, technique, shard: 0 }
+                if backend == "test" && technique == "connect"
+        ));
+    }
+
+    #[test]
+    fn filtered_verdict_only_fills_an_empty_slot() {
+        let addr = "192.0.2.11";
+        let mut hosts = host_map(addr);
+        merge_verdict(
+            &mut hosts,
+            test_verdict(addr, 81, PortState::Filtered, Duration::ZERO),
+        );
+        let host = hosts
+            .get(&addr.parse::<IpAddr>().expect("address"))
+            .expect("host");
+        assert_eq!(host.ports[0].state, PortState::Filtered);
+        assert_eq!(host.ports[0].evidence.matched_on, "filtered");
+
+        // A later non-filtered verdict replaces the filtered placeholder.
+        merge_verdict(
+            &mut hosts,
+            test_verdict(addr, 81, PortState::Open, Duration::from_millis(1)),
+        );
+        let host = hosts
+            .get(&addr.parse::<IpAddr>().expect("address"))
+            .expect("host");
+        assert_eq!(host.ports[0].state, PortState::Open);
+        assert_eq!(host.ports[0].evidence.matched_on, "open");
+    }
+
+    #[test]
+    fn merge_verdicts_for_unknown_hosts_are_dropped() {
+        let mut hosts = host_map("192.0.2.10");
+        merge_verdict(
+            &mut hosts,
+            test_verdict("192.0.2.99", 80, PortState::Open, Duration::ZERO),
+        );
+        assert_eq!(hosts.len(), 1);
+        assert!(hosts
+            .values()
+            .all(|host| host.addr != "192.0.2.99".parse::<IpAddr>().expect("address")));
+    }
+
+    #[test]
+    fn on_any_response_promotes_closed_hosts_but_not_filtered_hosts() {
+        let hosts = hosts_for(&[
+            ("192.0.2.10", &[(80, PortState::Closed)]),
+            ("192.0.2.11", &[(80, PortState::Filtered)]),
+        ]);
+        let events = build_promotions(PromotionMode::OnAnyResponse, &hosts);
+        assert_eq!(events.len(), 1);
+        assert_eq!(
+            events[0].target,
+            "192.0.2.10".parse::<IpAddr>().expect("address")
+        );
+        assert!(
+            events[0].promoted_ports.is_empty(),
+            "closed ports carry no service information"
+        );
+        assert_eq!(events[0].evidence.matched_on, "closed");
+    }
+
+    #[test]
+    fn on_open_only_promotes_only_open_ports() {
+        let hosts = hosts_for(&[
+            (
+                "192.0.2.10",
+                &[(80, PortState::Open), (443, PortState::Closed)],
+            ),
+            ("192.0.2.20", &[(80, PortState::Closed)]),
+            ("192.0.2.30", &[(80, PortState::Filtered)]),
+        ]);
+        let events = build_promotions(PromotionMode::OnOpenOnly, &hosts);
+        assert_eq!(events.len(), 1, "only the host with an open port promotes");
+        assert_eq!(
+            events[0].target,
+            "192.0.2.10".parse::<IpAddr>().expect("address")
+        );
+        assert_eq!(events[0].promoted_ports, vec![80]);
+    }
+
+    #[test]
+    fn sweep_verdict_carries_phase_provenance_and_evidence() {
+        let verdict = test_verdict("192.0.2.10", 80, PortState::Open, Duration::from_millis(2));
+        assert_eq!(verdict.phase, ScanPhase::Sweep);
+        assert_eq!(verdict.key.dst_port, 80);
+        assert_eq!(verdict.state, PortState::Open);
+        assert_eq!(verdict.evidence.rtt, Duration::from_millis(2));
+        assert!(matches!(verdict.provenance, Provenance::Active { .. }));
+    }
+
+    #[test]
+    fn never_mode_produces_no_promotions() {
+        let hosts = hosts_for(&[
+            (
+                "192.0.2.10",
+                &[(80, PortState::Open), (443, PortState::Closed)],
+            ),
+            ("192.0.2.20", &[(22, PortState::Closed)]),
+        ]);
+        let config = ScanConfig {
+            promotion: PromotionMode::Never,
+            ..ScanConfig::default()
+        };
+        assert!(build_promotions(config.promotion, &hosts).is_empty());
+    }
+
+    #[test]
+    fn promotions_are_sorted_and_one_per_host() {
+        let hosts = hosts_for(&[
+            (
+                "198.51.100.9",
+                &[(443, PortState::Open), (8443, PortState::Open)],
+            ),
+            (
+                "192.0.2.10",
+                &[
+                    (8080, PortState::Open),
+                    (80, PortState::Open),
+                    (22, PortState::Closed),
+                ],
+            ),
+        ]);
+        let events = build_promotions(PromotionMode::OnAnyResponse, &hosts);
+        assert_eq!(events.len(), 2, "at most one event per host");
+        let targets: Vec<IpAddr> = events.iter().map(|event| event.target).collect();
+        assert_eq!(
+            targets,
+            vec![
+                "192.0.2.10".parse::<IpAddr>().expect("address"),
+                "198.51.100.9".parse::<IpAddr>().expect("address"),
+            ],
+            "events are sorted by target address"
+        );
+        assert_eq!(events[0].promoted_ports, vec![80, 8080]);
+        assert_eq!(events[1].promoted_ports, vec![443, 8443]);
+    }
+
+    #[test]
+    fn promotion_evidence_uses_the_fastest_firing_verdict() {
+        let mut hosts = host_map("192.0.2.10");
+        merge_verdict(
+            &mut hosts,
+            test_verdict(
+                "192.0.2.10",
+                443,
+                PortState::Open,
+                Duration::from_millis(40),
+            ),
+        );
+        merge_verdict(
+            &mut hosts,
+            test_verdict("192.0.2.10", 80, PortState::Open, Duration::from_millis(3)),
+        );
+        let hosts: Vec<HostResult> = hosts.into_values().collect();
+        let events = build_promotions(PromotionMode::OnOpenOnly, &hosts);
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].evidence.rtt, Duration::from_millis(3));
+        assert_eq!(events[0].promoted_ports, vec![80, 443]);
     }
 }
