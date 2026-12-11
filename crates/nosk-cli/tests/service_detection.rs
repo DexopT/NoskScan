@@ -11,7 +11,7 @@ use nosk_common::{HostState, PortState, Protocol};
 use nosk_core::{HostResult, ParsedPacket, PortResult, Provenance, ResponseEvidence};
 use nosk_packs::{PackLoader, PortRange, ServiceMatch, ServicePack, ServiceProbe};
 use nosk_probes::{detect_services, detect_services_where};
-use tokio::io::AsyncWriteExt;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, UdpSocket};
 
 /// Load the committed, signed service pack shipped under `packs/`.
@@ -69,6 +69,21 @@ fn service_for(host: &HostResult, port: u16) -> Option<&nosk_core::Service> {
         .and_then(|result| result.service.as_ref())
 }
 
+/// Read and discard client data until the peer closes.
+///
+/// Closing a socket that still has unread inbound data makes Windows send an
+/// RST, which can discard already-buffered response bytes on the client. Test
+/// responders therefore drain their input instead of dropping the stream.
+async fn drain_until_closed(stream: &mut tokio::net::TcpStream) {
+    let mut buffer = [0u8; 1024];
+    loop {
+        match tokio::time::timeout(Duration::from_secs(5), stream.read(&mut buffer)).await {
+            Ok(Ok(0)) | Err(_) | Ok(Err(_)) => break,
+            Ok(Ok(_)) => {}
+        }
+    }
+}
+
 /// Serve a fixed banner to every connection, forever.
 fn spawn_banner_server(banner: &'static [u8]) -> u16 {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind loopback listener");
@@ -84,6 +99,7 @@ fn spawn_banner_server(banner: &'static [u8]) -> u16 {
             };
             tokio::spawn(async move {
                 let _ = stream.write_all(banner).await;
+                drain_until_closed(&mut stream).await;
             });
         }
     });
@@ -128,6 +144,7 @@ fn spawn_delayed_http_server(delay: Duration) -> u16 {
                 let response =
                     b"HTTP/1.1 200 OK\r\nServer: test-http/2.0\r\nContent-Length: 0\r\n\r\n";
                 let _ = stream.write_all(response).await;
+                drain_until_closed(&mut stream).await;
             });
         }
     });
@@ -424,6 +441,7 @@ async fn detection_can_be_restricted_to_promoted_hosts() {
             let _ = stream
                 .write_all(b"HTTP/1.1 200 OK\r\nServer: promoted/1.0\r\n\r\n")
                 .await;
+            drain_until_closed(&mut stream).await;
         }
     });
 
