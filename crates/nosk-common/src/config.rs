@@ -689,6 +689,8 @@ pub enum TransportChoice {
     AfXdp,
     /// Raw packet backend.
     Raw,
+    /// Linux layer-2 backend (`AF_PACKET`); builds Ethernet frames directly.
+    L2,
     /// Asynchronous operating-system sockets.
     Async,
     /// Passive packet capture.

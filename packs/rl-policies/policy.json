@@ -1,0 +1,304 @@
+{
+  "schema": 1,
+  "producer": "noskscan-policy-fixture",
+  "model": {
+    "file": "policy.onnx",
+    "opset": 17,
+    "input": {
+      "name": "state",
+      "dtype": "float32",
+      "shape": [
+        1,
+        12
+      ]
+    },
+    "output": {
+      "name": "logits",
+      "dtype": "float32",
+      "shape": [
+        1,
+        4
+      ]
+    },
+    "decision": "argmax"
+  },
+  "features": [
+    {
+      "index": 0,
+      "name": "open_ratio",
+      "description": "fraction of ports observed open, 0.0..=1.0"
+    },
+    {
+      "index": 1,
+      "name": "closed_ratio",
+      "description": "fraction of ports observed closed, 0.0..=1.0"
+    },
+    {
+      "index": 2,
+      "name": "filtered_ratio",
+      "description": "fraction of ports observed filtered/silent, 0.0..=1.0"
+    },
+    {
+      "index": 3,
+      "name": "rst_rate",
+      "description": "fraction of probes answered with RST, 0.0..=1.0"
+    },
+    {
+      "index": 4,
+      "name": "mean_rtt_secs",
+      "description": "mean round-trip time in seconds"
+    },
+    {
+      "index": 5,
+      "name": "rtt_variance_secs",
+      "description": "round-trip time variance in seconds"
+    },
+    {
+      "index": 6,
+      "name": "attempt",
+      "description": "zero-based decision round / retry counter, 0..=255"
+    },
+    {
+      "index": 7,
+      "name": "timing_level",
+      "description": "timing template level, 0..=5"
+    },
+    {
+      "index": 8,
+      "name": "transport_mode",
+      "description": "0=Tcp 1=Udp 2=Quic 3=Dns 4=IcmpTunnel 5=Ipv6ExtHdr"
+    },
+    {
+      "index": 9,
+      "name": "loss_rate",
+      "description": "observed packet-loss rate, 0.0..=1.0"
+    },
+    {
+      "index": 10,
+      "name": "target_type",
+      "description": "Server=1.0 Client=-1.0 Firewall=2.0 Unknown=0.0"
+    },
+    {
+      "index": 11,
+      "name": "hour_of_day",
+      "description": "local hour of day, 0..=23"
+    }
+  ],
+  "actions": [
+    {
+      "index": 0,
+      "action": "continue"
+    },
+    {
+      "index": 1,
+      "action": "retry"
+    },
+    {
+      "index": 2,
+      "action": "backoff",
+      "delay_ms": 250
+    },
+    {
+      "index": 3,
+      "action": "switch_technique",
+      "technique": "fin"
+    },
+    {
+      "index": 4,
+      "action": "reduce_concurrency",
+      "factor": 0.5
+    },
+    {
+      "index": 5,
+      "action": "stop"
+    }
+  ],
+  "weights": {
+    "shape": [
+      12,
+      4
+    ],
+    "feature_major": [
+      [
+        0.20000000298023224,
+        -5.0,
+        0.0,
+        -0.5
+      ],
+      [
+        0.20000000298023224,
+        -5.0,
+        0.0,
+        0.0
+      ],
+      [
+        -1.0,
+        -5.0,
+        0.0,
+        3.0
+      ],
+      [
+        -1.0,
+        -5.0,
+        3.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        -0.05000000074505806,
+        -0.10000000149011612,
+        0.0,
+        0.5
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        -1.0,
+        0.0,
+        2.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ]
+    ]
+  },
+  "bias": [
+    0.699999988079071,
+    0.8999999761581421,
+    0.20000000298023224,
+    0.20000000298023224
+  ],
+  "fixtures": [
+    {
+      "name": "continue",
+      "features": [
+        0.6,
+        0.4,
+        0.0,
+        0.1,
+        0.005,
+        0.001,
+        1.0,
+        3.0,
+        0.0,
+        0.0,
+        1.0,
+        12.0
+      ],
+      "logits": [
+        0.75,
+        -4.7,
+        0.5,
+        0.4
+      ],
+      "argmax": 0,
+      "action": "continue"
+    },
+    {
+      "name": "switch_technique_fin",
+      "features": [
+        0.0,
+        0.2,
+        0.8,
+        0.0,
+        0.02,
+        0.005,
+        2.0,
+        3.0,
+        0.0,
+        0.0,
+        2.0,
+        12.0
+      ],
+      "logits": [
+        -0.16,
+        -4.3,
+        0.2,
+        3.6
+      ],
+      "argmax": 3,
+      "action": "switch_technique"
+    },
+    {
+      "name": "backoff",
+      "features": [
+        0.2,
+        0.3,
+        0.1,
+        0.5,
+        0.02,
+        0.001,
+        1.0,
+        3.0,
+        0.0,
+        0.0,
+        0.0,
+        12.0
+      ],
+      "logits": [
+        0.15,
+        -4.7,
+        1.7,
+        0.9
+      ],
+      "argmax": 2,
+      "action": "backoff"
+    },
+    {
+      "name": "retry",
+      "features": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        3.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "logits": [
+        0.7,
+        0.9,
+        0.2,
+        0.2
+      ],
+      "argmax": 1,
+      "action": "retry"
+    }
+  ]
+}

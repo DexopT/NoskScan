@@ -20,8 +20,9 @@ enrich = ["dep:nosk-enrich", "nosk-enrich/http"]
 # Optional runtimes. Neither is linked by default: `ai` and `wasm` today are
 # ABI/heuristic seams, and advertising them in the default binary would overstate
 # what it can execute. See docs/roadmap.md.
-ai = ["dep:nosk-ai"]
-wasm = ["dep:nosk-wasm"]
+ai = ["dep:nosk-ai", "nosk-core/ai"]
+onnx = ["ai", "nosk-ai/onnx"]
+wasm = ["dep:nosk-wasm", "nosk-wasm/runtime"]
 
 [dependencies]
 nosk-common.workspace = true

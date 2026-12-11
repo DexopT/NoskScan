@@ -23,7 +23,7 @@ Priorities are about release claims and user-visible value, not code volume:
 | --- | --- | --- |
 | Workspace/config | 11 crates + `xtask`, `ScanConfig`, TOML config + CLI precedence, Nmap-style flag normalization (including no-subcommand invocations), `-sV`/`-O` | `crates/nosk-common/src/config.rs`, `crates/nosk-cli/src/lib.rs` |
 | Async engine | TCP `connect` and UDP probes, bounded concurrency, token bucket + AIMD, delay/jitter, retries, per-host interface selection | `crates/nosk-core/src/engine.rs`, `crates/nosk-transport/src/async_.rs` |
-| Raw engine | IPv4 SYN/FIN/NULL/XMAS/ACK sweep via `IPPROTO_RAW`, IP fragmentation, spoofed source, TTL override, stateless correlation, interface binding | `crates/nosk-core/src/engine.rs` (`run_raw`), `crates/nosk-transport/src/raw.rs`, `crates/nosk-transport/src/sys.rs` |
+| Raw engine | IPv4 SYN/FIN/NULL/XMAS/ACK/UDP sweep via `IPPROTO_RAW`; `--transport l2` uses `AF_PACKET`, IP fragmentation, spoofed source, TTL override, stateless correlation, interface binding | `crates/nosk-core/src/engine.rs` (`run_raw`), `crates/nosk-transport/src/raw.rs`, `crates/nosk-transport/src/sys.rs` |
 | Linux L2/ARP transport | `AF_PACKET`/`SOCK_RAW`/`ETH_P_ALL` `L2Transport` bound to the interface index; Ethernet + IPv4 TCP/UDP/ICMP frames; ARP neighbor cache and gateway lookup; `caps.raw/spoofing/l2 = true`, `max_batch = 64`; explicit unavailable stub on non-Linux | `crates/nosk-transport/src/l2.rs` |
 | Discovery | `discovery_plan` with ARP → ICMP → TCP fallbacks, ICMP echo discovery on macOS/Linux, TCP/UDP discovery, `DiscoveredHost { addr, mac }`, MAC propagation into results and `nosk discover` output | `crates/nosk-core/src/engine.rs`, `crates/nosk-transport/src/discovery.rs`, `crates/nosk-transport/src/l2.rs` (`arp_discover`) |
 | Target expansion | CIDR/range/hostname expansion with a 1,048,576-address ceiling and dedupe | `crates/nosk-core/src/planner.rs` |
@@ -66,26 +66,25 @@ the checklist in [linux.md](linux.md).
    signed `os.nosk` ships 83 signatures (≥50 target). Remaining debt: probes are
    TCP-option/window/DF capable now, but only IPv4 and no TCP-option echoes for
    every Nmap corner case; see code docs for the exact mapping.
-3. **[P1] The L2 backend is available but not a scan transport.**
-   `L2Transport` (`crates/nosk-transport/src/l2.rs`) is exported and `arp_discover`
-   is used by discovery, but `TransportChoice` has no L2 variant and the engine
-   never selects `L2Transport` for port scanning, so layer-2 frames are only
-   exercised by ARP discovery. ARP discovery is Linux-only (macOS builds get the
-   unavailable stub), and the runtime behavior is compile-checked only (see the
-   verification note above).
-4. **[P1] WASM is a stable seam without a runtime, and is no longer default.**
-   `crates/nosk-wasm/src/lib.rs` has the ABI types, `ScriptHost`, `Registry`, and
-   `API_VERSION`, but `host()` always returns `Error::TransportUnavailable`. No
-   `wasmtime` dependency exists and no module can be instantiated. As of 0.1.1
-   the `wasm` feature is opt-in (default builds report `features: raw,async`)
-   and `nosk script` fails with an explicit "rebuild with --features wasm"
-   error, so release artifacts no longer advertise an executor they lack.
-5. **[P1] AI is heuristic library code, not an ONNX policy path (opt-in).**
-   `crates/nosk-ai/src/` has a heuristic `ProbePolicy`, payload mutator, protocol
-   selector, and mimicry traits. There is no `ort` dependency, no ONNX loading,
-   and no engine call site. As of 0.1.1 the `ai` feature is opt-in and
-   `--ai-policy`/`--mutate` fail with a clear "rebuild with --features ai" error
-   in default builds instead of being silently ignored. No ONNX fixture test.
+3. **[RESOLVED] L2 is a selectable scan transport.**
+   `TransportChoice::L2` (CLI `--transport l2`) routes the raw sweep through
+   `L2Transport` with Ethernet framing, ARP neighbor resolution and `caps.l2 =
+   true`; ARP discovery already used it. Still Linux-only and runtime-verified by
+   compile/capability tests only.
+4. **[RESOLVED] WASM runtime with capability linker.**
+   The opt-in `wasm` feature links wasmtime 26 and enforces manifest capabilities
+   at instantiation (fuel, memory, wall-clock budgets; deny-by-default
+   network/filesystem imports). Probe-builder, detector and transformer seams
+   are separate; runtime loads `.wasm`/`.wat` + sidecars from `--wasm`/env/packs;
+   three examples ship under `examples/wasm/`. Probe builders above priority 100
+   override built-in payloads in the raw engine; detectors/transformers run in
+   the CLI deep phase.
+5. **[RESOLVED] ONNX probe policy.**
+   The opt-in `onnx` feature links ONNX Runtime, loads `--ai-policy` models with
+   an input `[1,12]` / output `[1,N]` contract, caches the session, and applies
+   backoff/concurrency/technique/stop actions in the async dispatch loop. A
+   reproducible fixture model ships in `packs/rl-policies/` with deterministic
+   tests; the heuristic remains the fallback. Raw sweeps use the heuristic only.
 6. **[P1] AF_XDP and passive capture are declared features with no backend.**
    `crates/nosk-transport/Cargo.toml` has empty `afxdp`/`passive` features;
    `select_backend` in `crates/nosk-core/src/engine.rs` returns explicit
@@ -143,12 +142,12 @@ the checklist in [linux.md](linux.md).
    `xmllint --dtdvalid` in CI (the XML sink now emits the Nmap DTD-required
    `scanner="nmap"`, `xmloutputversion`, `<verbose>`, `<debugging>`, reason_ttl,
    `<hostscript>` and Nmap-range service confidence).
-3. **[P2] Benchmarks and acceptance tests.**
-   No criterion benchmarks, no `/8` memory-cap test, no 1M pps AF_XDP
-   benchmark, no permutation-throughput test, and no report-sink throughput
-   test. Tests are per-crate unit tests plus CLI integration tests
-   (`crates/nosk-cli/tests/loopback.rs`,
-   `crates/nosk-cli/tests/service_detection.rs`).
+3. **[P2] Benchmarks: partially resolved.**
+   Harness-free benches cover permutation throughput, stateful-store cycles,
+   promotion policy (`crates/nosk-core/benches/correlation.rs`) and 100k-host
+   sink throughput (`crates/nosk-report/benches/sinks.rs`); a /8 bounded-memory
+   acceptance test lives in `crates/nosk-core/tests/memory.rs`. Criterion
+   migration and AF_XDP/raw pps benchmarks remain.
 4. **[P2] Examples and docs from the specification.**
    `examples/` contains only the config file; the three example WASM modules and
    the ONNX policy fixture are absent. `docs/modules.md` and AF_XDP hardware

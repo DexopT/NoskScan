@@ -113,7 +113,7 @@ struct ScanArgs {
     /// Discovery only; do not scan ports.
     #[arg(long = "discovery-only")]
     discovery_only: bool,
-    /// Transport backend: auto, async, raw, afxdp, passive.
+    /// Transport backend: auto, async, raw, l2, afxdp, passive.
     #[arg(long = "transport", value_name = "NAME")]
     transport: Option<String>,
     /// Interface to use.
@@ -205,6 +205,12 @@ struct ScanArgs {
     /// Zombie host for idle scanning (`-s idle`); must have a predictable IP-ID.
     #[arg(long = "zombie", value_name = "IPV4")]
     zombie: Option<Ipv4Addr>,
+    /// WASM script directory (repeatable); modules are discovered with sidecars.
+    #[arg(long = "wasm", value_name = "DIR")]
+    wasm_dirs: Vec<PathBuf>,
+    /// Run a named WASM module after the deep phase (repeatable; default: all).
+    #[arg(long = "script", value_name = "NAME")]
+    wasm_scripts: Vec<String>,
     /// Emit JSON-lines output.
     #[arg(long = "json")]
     json: bool,
@@ -534,6 +540,7 @@ fn parse_transport(value: &str) -> Result<TransportChoice> {
         "auto" => Ok(TransportChoice::Auto),
         "async" => Ok(TransportChoice::Async),
         "raw" => Ok(TransportChoice::Raw),
+        "l2" | "af-packet" | "afpacket" => Ok(TransportChoice::L2),
         "afxdp" => Ok(TransportChoice::AfXdp),
         "passive" => Ok(TransportChoice::Passive),
         other => bail!("unknown transport '{other}'"),
@@ -700,6 +707,12 @@ fn build_config(context: &Context, args: &ScanArgs) -> Result<ScanConfig> {
     if let Some(seed) = args.seed {
         config.seed = Some(seed);
     }
+    if !args.wasm_dirs.is_empty() {
+        config.scripts.wasm_modules = args.wasm_dirs.clone();
+    }
+    if !args.wasm_scripts.is_empty() {
+        config.scripts.scripts = args.wasm_scripts.clone();
+    }
     if let Some(jitter) = &args.jitter {
         config.stealth.jitter = Some(parse_duration(jitter)?);
     }
@@ -717,6 +730,12 @@ fn build_config(context: &Context, args: &ScanArgs) -> Result<ScanConfig> {
             bail!(
                 "--ai-policy requires the `ai` feature, which is not compiled into this build; \
                  re-run `cargo build --features ai`"
+            );
+        }
+        if !cfg!(feature = "onnx") {
+            bail!(
+                "--ai-policy requires the `onnx` feature (ONNX Runtime), which is not compiled \
+                 into this build; re-run `cargo build --features onnx`"
             );
         }
         config.ai.policy = Some(path.clone());
@@ -905,6 +924,12 @@ fn apply_os_matches(hosts: &mut [HostResult], pack: &OsPack, promoted: &HashSet<
 }
 
 async fn run_scan(context: &Context, args: &ScanArgs) -> Result<()> {
+    if (!args.wasm_dirs.is_empty() || !args.wasm_scripts.is_empty()) && !cfg!(feature = "wasm") {
+        bail!(
+            "--wasm/--script require the `wasm` feature, which is not compiled into this build; \
+             re-run `cargo build --features wasm`"
+        );
+    }
     if !args.enrich.is_empty() && !cfg!(feature = "enrich") {
         bail!(
             "--enrich requires the `enrich` feature, which is not compiled into this build; \
@@ -913,6 +938,16 @@ async fn run_scan(context: &Context, args: &ScanArgs) -> Result<()> {
     }
     let config = build_config(context, args)?;
     config.validate().map_err(|err| anyhow!(err.to_string()))?;
+    #[cfg(feature = "onnx")]
+    if let Some(path) = &config.ai.policy {
+        // Fail fast on an unusable model instead of loading it mid-scan.
+        let policy = nosk_ai::OnnxPolicy::load(path)
+            .map_err(|err| anyhow!("cannot load ONNX policy {}: {err}", path.display()))?;
+        info!(
+            model = %policy.model_path().display(),
+            "ONNX probe policy loaded"
+        );
+    }
     if args.discovery_only {
         return run_discover(context, args).await;
     }
@@ -930,6 +965,14 @@ async fn run_scan(context: &Context, args: &ScanArgs) -> Result<()> {
         .map(|pack| pack.top_ports(top_limit.unwrap_or(1000)))
         .unwrap_or_default();
     let wants_idle = config.techniques.contains(&ScanTechnique::Idle);
+    #[cfg(feature = "wasm")]
+    let wasm_probe = build_wasm_probe_provider(&config)?;
+    #[cfg(feature = "wasm")]
+    let provider = wasm_probe
+        .as_ref()
+        .map(|provider| provider as &dyn nosk_core::ProbePayloadProvider);
+    #[cfg(not(feature = "wasm"))]
+    let provider: Option<&dyn nosk_core::ProbePayloadProvider> = None;
     let mut outcome = match (args.zombie, wants_idle) {
         (Some(zombie), true) => nosk_core::run_idle(&config, zombie, &top_ports).await,
         (Some(_), false) => bail!("--zombie is only valid together with -s idle"),
@@ -937,7 +980,9 @@ async fn run_scan(context: &Context, args: &ScanArgs) -> Result<()> {
             "-s idle requires --zombie <IPv4> (a host with a predictable IP-ID); \
              use --zombie to supply one"
         ),
-        (None, false) => nosk_core::run_with_top_ports(&config, &top_ports).await,
+        (None, false) => {
+            nosk_core::run_with_top_ports_and_provider(&config, &top_ports, provider).await
+        }
     }
     .map_err(|err| anyhow!(err.to_string()))?;
     outcome.meta.args = std::env::args().skip(1).collect::<Vec<_>>().join(" ");
@@ -1006,10 +1051,179 @@ async fn run_scan(context: &Context, args: &ScanArgs) -> Result<()> {
     if !args.enrich.is_empty() {
         apply_enrichment(&mut outcome.hosts, args)?;
     }
+    #[cfg(feature = "wasm")]
+    if !config.scripts.scripts.is_empty() || !config.scripts.wasm_modules.is_empty() {
+        apply_wasm_scripts(&mut outcome.hosts, &config)?;
+    }
+    #[cfg(not(feature = "wasm"))]
+    if !config.scripts.scripts.is_empty() || !config.scripts.wasm_modules.is_empty() {
+        bail!("WASM scripts require the `wasm` feature");
+    }
     if !args.show_all_ports {
         retain_open_ports(&mut outcome.hosts);
     }
     emit_report(&config, &outcome, context.explain)?;
+    Ok(())
+}
+
+/// A probe-payload provider backed by WASM probe-builder modules.
+#[cfg(feature = "wasm")]
+struct WasmProbeProvider {
+    runtime: nosk_wasm::Runtime,
+    modules: Vec<nosk_wasm::LoadedModule>,
+}
+
+#[cfg(feature = "wasm")]
+impl nosk_core::ProbePayloadProvider for WasmProbeProvider {
+    fn probe_override(
+        &self,
+        context: &nosk_core::ProbeOverrideContext,
+    ) -> Option<nosk_core::ProbeOverride> {
+        let input = nosk_wasm::ProbeContext {
+            host: context.target.to_string(),
+            port: context.port,
+            proto: context.proto.name().to_string(),
+            technique: context.technique.as_str().to_string(),
+            attempt: context.attempt,
+            args: std::collections::BTreeMap::new(),
+        };
+        for module in &self.modules {
+            let Ok(builder) = self.runtime.probe_builder(module) else {
+                continue;
+            };
+            match builder.build(&input) {
+                Ok(Some(payload)) => {
+                    return Some(nosk_core::ProbeOverride {
+                        payload: payload.bytes,
+                        tcp_flags: Some(payload.flags as u8),
+                    })
+                }
+                Ok(None) => continue,
+                Err(err) => {
+                    debug!(module = module.name(), error = %err, "probe builder declined");
+                }
+            }
+        }
+        None
+    }
+}
+
+/// Load configured probe-builder modules, if any are requested.
+#[cfg(feature = "wasm")]
+fn build_wasm_probe_provider(config: &ScanConfig) -> Result<Option<WasmProbeProvider>> {
+    if config.scripts.wasm_modules.is_empty() && config.scripts.scripts.is_empty() {
+        return Ok(None);
+    }
+    let runtime = if config.scripts.wasm_modules.is_empty() {
+        nosk_wasm::Runtime::open_default()
+            .map_err(|err| anyhow!("cannot open WASM runtime: {err}"))?
+    } else {
+        let mut runtime =
+            nosk_wasm::Runtime::new().map_err(|err| anyhow!("cannot open WASM runtime: {err}"))?;
+        for directory in &config.scripts.wasm_modules {
+            runtime.load_dir(directory).map_err(|err| {
+                anyhow!("cannot load scripts from {}: {err}", directory.display())
+            })?;
+        }
+        runtime
+    };
+    let requested = &config.scripts.scripts;
+    let mut modules = Vec::new();
+    for name in runtime.names().map(ToString::to_string).collect::<Vec<_>>() {
+        if !requested.is_empty() && !requested.iter().any(|wanted| wanted == &name) {
+            continue;
+        }
+        let Ok(module) = runtime.get(&name) else {
+            continue;
+        };
+        if module.kind() == nosk_wasm::ModuleKind::ProbeBuilder && module.overrides_builtins() {
+            modules.push(module);
+        }
+    }
+    if modules.is_empty() {
+        Ok(None)
+    } else {
+        info!(probe_builders = modules.len(), "WASM probe builders active");
+        Ok(Some(WasmProbeProvider { runtime, modules }))
+    }
+}
+
+/// Run configured WASM detectors and transformers over the deep-phase results.
+#[cfg(feature = "wasm")]
+fn apply_wasm_scripts(hosts: &mut [HostResult], config: &ScanConfig) -> Result<()> {
+    let runtime = if config.scripts.wasm_modules.is_empty() {
+        nosk_wasm::Runtime::open_default()
+            .map_err(|err| anyhow!("cannot open WASM runtime: {err}"))?
+    } else {
+        let mut runtime =
+            nosk_wasm::Runtime::new().map_err(|err| anyhow!("cannot open WASM runtime: {err}"))?;
+        for directory in &config.scripts.wasm_modules {
+            let loaded = runtime.load_dir(directory).map_err(|err| {
+                anyhow!("cannot load scripts from {}: {err}", directory.display())
+            })?;
+            debug!(dir = %directory.display(), loaded, "WASM modules loaded");
+        }
+        runtime
+    };
+
+    let requested = &config.scripts.scripts;
+    let selected: Vec<String> = runtime
+        .names()
+        .filter(|name| requested.is_empty() || requested.iter().any(|wanted| wanted == name))
+        .map(ToString::to_string)
+        .collect();
+    if selected.is_empty() && !requested.is_empty() {
+        bail!(
+            "no matching WASM modules for {:?}; available: {:?}",
+            requested,
+            runtime.names().collect::<Vec<_>>()
+        );
+    }
+    for missing in requested.iter().filter(|name| !selected.contains(name)) {
+        warn!(module = %missing, "requested WASM module not found");
+    }
+
+    let mut detections = 0usize;
+    let mut transforms = 0usize;
+    for name in &selected {
+        let module = runtime
+            .get(name)
+            .map_err(|err| anyhow!("cannot load module '{name}': {err}"))?;
+        match module.kind() {
+            nosk_wasm::ModuleKind::Detector => {
+                let detector = runtime
+                    .detector(&module)
+                    .map_err(|err| anyhow!("cannot bind detector '{name}': {err}"))?;
+                for host in hosts.iter_mut() {
+                    for port in &host.ports {
+                        let findings = detector
+                            .detect(host.addr, port)
+                            .map_err(|err| anyhow!("detector '{name}' failed: {err}"))?;
+                        detections += findings.len();
+                        host.scripts.extend(findings);
+                    }
+                }
+            }
+            nosk_wasm::ModuleKind::Transformer => {
+                let transformer = runtime
+                    .transformer(&module)
+                    .map_err(|err| anyhow!("cannot bind transformer '{name}': {err}"))?;
+                for host in hosts.iter_mut() {
+                    *host = transformer
+                        .transform(host)
+                        .map_err(|err| anyhow!("transformer '{name}' failed: {err}"))?;
+                    transforms += 1;
+                }
+            }
+            nosk_wasm::ModuleKind::ProbeBuilder => {
+                debug!(module = %name, "probe builder modules are used by --script run, not the post-scan phase");
+            }
+        }
+    }
+    info!(
+        modules = selected.len(),
+        detections, transforms, "WASM scripts applied"
+    );
     Ok(())
 }
 
@@ -1317,31 +1531,108 @@ async fn run_tga(context: &Context, args: TgaArgs) -> Result<()> {
 
 #[cfg(feature = "wasm")]
 async fn run_script(args: ScriptArgs) -> Result<()> {
+    use nosk_common::{PortState, Protocol};
+    use nosk_core::{ParsedPacket, PortResult, Provenance, ResponseEvidence};
+    use std::collections::BTreeMap;
+
+    let runtime = nosk_wasm::Runtime::open_default()
+        .map_err(|err| anyhow!("cannot open WASM runtime: {err}"))?;
     match args.command {
         ScriptCommand::List => {
             println!("WASM script API version {}", nosk_wasm::API_VERSION);
-            match nosk_wasm::host() {
-                Ok(host) => println!("runtime: {} (no modules registered)", host.runtime()),
-                Err(err) => println!("runtime unavailable: {err}"),
+            println!("runtime: {}", runtime.runtime_name());
+            let names: Vec<&str> = runtime.names().collect();
+            if names.is_empty() {
+                println!("no modules registered (set NOSK_SCRIPT_DIR or pass a scan --wasm DIR)");
+            } else {
+                for name in names {
+                    if let Ok(module) = runtime.get(name) {
+                        println!(
+                            "  {name} [{}] priority={}{}",
+                            module.kind(),
+                            module.priority(),
+                            if module.overrides_builtins() {
+                                " (overrides built-ins)"
+                            } else {
+                                ""
+                            }
+                        );
+                    }
+                }
             }
             Ok(())
         }
         ScriptCommand::Run { name, host, port } => {
-            let runtime = nosk_wasm::host().map_err(|err| anyhow!(err.to_string()))?;
-            let context = nosk_wasm::ScriptContext {
-                host,
-                port,
-                ..nosk_wasm::ScriptContext::default()
-            };
-            let registry = nosk_wasm::Registry::new();
-            let (manifest, _) = registry
+            let address: IpAddr = host
+                .parse()
+                .with_context(|| format!("invalid host '{host}'"))?;
+            let module = runtime
                 .get(&name)
-                .ok_or_else(|| anyhow!("unknown script module '{name}'"))?;
-            let outputs = runtime
-                .run(manifest, &context)
-                .map_err(|err| anyhow!(err.to_string()))?;
-            for output in outputs {
-                println!("{} [{}] {}", output.script, output.kind, output.output);
+                .map_err(|err| anyhow!("cannot load module '{name}': {err}"))?;
+            match module.kind() {
+                nosk_wasm::ModuleKind::Detector => {
+                    let parsed =
+                        ParsedPacket::synthetic(std::net::SocketAddr::new(address, port), 0);
+                    let result = PortResult {
+                        port,
+                        proto: Protocol::Tcp,
+                        state: PortState::Open,
+                        service: None,
+                        rtt: None,
+                        evidence: ResponseEvidence::new(&parsed, "script.manual", Duration::ZERO),
+                        provenance: Provenance::Active {
+                            backend: "script".into(),
+                            technique: "manual".into(),
+                            shard: 0,
+                        },
+                    };
+                    let findings = runtime
+                        .detector(&module)
+                        .map_err(|err| anyhow!("cannot bind detector: {err}"))?
+                        .detect(address, &result)
+                        .map_err(|err| anyhow!("detector failed: {err}"))?;
+                    for finding in findings {
+                        println!("{} [{}] {}", finding.name, finding.kind, finding.output);
+                    }
+                }
+                nosk_wasm::ModuleKind::Transformer => {
+                    let host_result = HostResult::new(address, HostState::Up);
+                    let transformed = runtime
+                        .transformer(&module)
+                        .map_err(|err| anyhow!("cannot bind transformer: {err}"))?
+                        .transform(&host_result)
+                        .map_err(|err| anyhow!("transformer failed: {err}"))?;
+                    println!(
+                        "transformed {} (hostname={:?})",
+                        transformed.addr, transformed.hostname
+                    );
+                }
+                nosk_wasm::ModuleKind::ProbeBuilder => {
+                    let context = nosk_wasm::ProbeContext {
+                        host: host.clone(),
+                        port,
+                        proto: "tcp".into(),
+                        technique: "syn".into(),
+                        attempt: 1,
+                        args: BTreeMap::new(),
+                    };
+                    let payload = runtime
+                        .probe_builder(&module)
+                        .map_err(|err| anyhow!("cannot bind probe builder: {err}"))?
+                        .build(&context)
+                        .map_err(|err| anyhow!("probe builder failed: {err}"))?;
+                    match payload {
+                        Some(payload) => println!(
+                            "payload: {} bytes, flags=0x{:02x}, hex={}",
+                            payload.bytes.len(),
+                            payload.flags,
+                            hex(&payload.bytes)
+                        ),
+                        None => {
+                            println!("probe builder declined; the built-in probe would be used")
+                        }
+                    }
+                }
             }
             Ok(())
         }
@@ -1676,6 +1967,11 @@ mod tests {
             ),
             ("--enrich-rate", "enrichment request rate limiter"),
             ("--zombie", "idle scan zombie host -> run_idle"),
+            ("--wasm", "WASM script directory (wasm feature)"),
+            (
+                "--script",
+                "named WASM modules applied after the deep phase",
+            ),
             ("--json", "sink selection"),
             ("--exclude", "target exclusion"),
             ("--algorithm", "TGA plugin selection"),

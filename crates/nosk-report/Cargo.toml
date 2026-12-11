@@ -10,3 +10,7 @@ nosk-common.workspace = true
 nosk-core.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+
+[[bench]]
+name = "sinks"
+harness = false

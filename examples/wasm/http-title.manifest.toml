@@ -1,0 +1,15 @@
+[module]
+name = "http-title"
+kind = "detector"
+abi_version = 1
+description = "Extracts the HTML <title> from a captured HTTP response."
+
+[capabilities]
+network = ["tcp"]
+fs = false
+max_fuel = 5000000
+max_memory = 2097152
+wall_clock_ms = 1000
+
+[author]
+name = "NoskScan examples"

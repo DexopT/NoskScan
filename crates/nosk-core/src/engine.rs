@@ -114,6 +114,27 @@ pub fn select_backend(config: &ScanConfig) -> Result<BackendInfo> {
                 ))
             }
         }
+        TransportChoice::L2 => {
+            if l2_available() {
+                Ok(BackendInfo {
+                    name: "l2",
+                    caps: TransportCaps {
+                        zero_copy: false,
+                        raw: true,
+                        spoofing: true,
+                        l2: true,
+                        passive: false,
+                        max_batch: 64,
+                    },
+                })
+            } else {
+                Err(Error::TransportUnavailable(
+                    "the layer-2 backend requires Linux, root/CAP_NET_RAW and an interface with \
+                     a MAC address"
+                        .into(),
+                ))
+            }
+        }
         TransportChoice::Passive => Err(Error::TransportUnavailable(
             "passive capture is not compiled into this build (enable the passive feature)".into(),
         )),
@@ -208,10 +229,23 @@ pub async fn run(config: &ScanConfig) -> Result<ScanOutcome> {
     run_with_top_ports(config, &[]).await
 }
 
-/// Execute a scan, resolving `top:N` port entries against a service pack.
+/// Execute a scan without a probe-payload provider.
 pub async fn run_with_top_ports(config: &ScanConfig, top_ports: &[u16]) -> Result<ScanOutcome> {
+    run_with_top_ports_and_provider(config, top_ports, None).await
+}
+
+/// Execute a scan, resolving `top:N` port entries against a service pack.
+///
+/// `provider` optionally overrides built-in probe payloads (the WASM probe
+/// builder seam). Only the raw engine consults it; async OS-socket probes have
+/// no payload to override.
+pub async fn run_with_top_ports_and_provider(
+    config: &ScanConfig,
+    top_ports: &[u16],
+    provider: Option<&dyn crate::hook::ProbePayloadProvider>,
+) -> Result<ScanOutcome> {
     config.validate()?;
-    let wants_raw = config.transport == TransportChoice::Raw
+    let wants_raw = matches!(config.transport, TransportChoice::Raw | TransportChoice::L2)
         || config
             .techniques
             .iter()
@@ -224,9 +258,109 @@ pub async fn run_with_top_ports(config: &ScanConfig, top_ports: &[u16]) -> Resul
                     .into(),
             ));
         }
-        return run_raw_with_zombie(config, top_ports, None).await;
+        return if config.techniques.contains(&ScanTechnique::Idle) {
+            run_raw_with_zombie(config, top_ports, None).await
+        } else {
+            run_raw_internal(config, top_ports, provider).await
+        };
     }
     run_async(config, top_ports).await
+}
+
+/// Counters used to build the 12-feature [`nosk_ai::ScanState`] for the policy.
+#[cfg(feature = "ai")]
+#[derive(Default)]
+struct PolicyCounters {
+    open: u64,
+    closed: u64,
+    filtered: u64,
+    answered: u64,
+    rtt_sum_ns: f64,
+    rtt_sq_sum_ns: f64,
+    transport_mode: u8,
+}
+
+#[cfg(feature = "ai")]
+impl PolicyCounters {
+    fn record(&mut self, verdict: &ScanVerdict) {
+        match verdict.state {
+            PortState::Open | PortState::OpenFiltered | PortState::Unfiltered => self.open += 1,
+            PortState::Closed => {
+                self.closed += 1;
+                self.answered += 1;
+            }
+            PortState::Filtered | PortState::PassiveObserved => self.filtered += 1,
+        }
+        let rtt_ns = verdict.evidence.rtt.as_nanos() as f64;
+        if rtt_ns > 0.0 {
+            self.rtt_sum_ns += rtt_ns;
+            self.rtt_sq_sum_ns += rtt_ns * rtt_ns;
+            self.answered += 1;
+        }
+        self.transport_mode = match verdict.key.proto {
+            Protocol::Udp => 1,
+            _ => 0,
+        };
+    }
+
+    fn state(
+        &self,
+        config: &ScanConfig,
+        attempt: u8,
+        loss_rate: f32,
+        hour_of_day: u8,
+    ) -> nosk_ai::ScanState {
+        let total = self.open + self.closed + self.filtered;
+        let ratio = |value: u64| {
+            if total == 0 {
+                0.0
+            } else {
+                value as f32 / total as f32
+            }
+        };
+        let mean_ns = if self.answered == 0 {
+            0.0
+        } else {
+            self.rtt_sum_ns / self.answered as f64
+        };
+        let variance_ns = if self.answered == 0 {
+            0.0
+        } else {
+            (self.rtt_sq_sum_ns / self.answered as f64 - mean_ns * mean_ns).max(0.0)
+        };
+        nosk_ai::ScanState {
+            open_ratio: ratio(self.open),
+            closed_ratio: ratio(self.closed),
+            filtered_ratio: ratio(self.filtered),
+            rst_rate: if self.answered == 0 {
+                0.0
+            } else {
+                self.closed as f32 / self.answered as f32
+            },
+            mean_rtt: Duration::from_nanos(mean_ns as u64),
+            rtt_variance: Duration::from_nanos(variance_ns as u64),
+            attempt,
+            timing_level: timing_level(config.timing.template),
+            transport_mode: self.transport_mode,
+            loss_rate,
+            target_type: nosk_ai::TargetType::Unknown,
+            hour_of_day,
+        }
+    }
+}
+
+#[cfg(feature = "ai")]
+fn timing_level(template: nosk_common::TimingTemplate) -> u8 {
+    use nosk_common::TimingTemplate;
+    match template {
+        TimingTemplate::T0 => 0,
+        TimingTemplate::T1 => 1,
+        TimingTemplate::T2 => 2,
+        TimingTemplate::T3 => 3,
+        TimingTemplate::T4 => 4,
+        TimingTemplate::T5 => 5,
+        TimingTemplate::Custom => 3,
+    }
 }
 
 async fn run_async(config: &ScanConfig, top_ports: &[u16]) -> Result<ScanOutcome> {
@@ -279,17 +413,31 @@ async fn run_async(config: &ScanConfig, top_ports: &[u16]) -> Result<ScanOutcome
     });
     let sampler = Arc::new(DelaySampler::new(seed));
     let parallelism = config.timing.parallelism.max(4);
+    #[cfg(feature = "ai")]
+    let ai_policy = nosk_ai::policy_for(config)?;
+    #[cfg(feature = "ai")]
+    let mut policy_counters = PolicyCounters::default();
+    #[cfg(feature = "ai")]
+    let mut policy_rounds: u8 = 0;
     let timeout = probe_timeout(&config.timing);
     let retries = config.timing.retries;
 
     let live = discover_targets(config, &interface, &targets).await;
     debug!(discovered = live.len(), "discovery complete");
 
-    let ports = expand_ports(&config.ports, top_ports);
+    let mut ports = expand_ports(&config.ports, top_ports);
     if ports.is_empty() {
         return Err(Error::Config(
             "port specification expanded to zero ports; top:N requires a service pack".into(),
         ));
+    }
+    // `-s udp` treats every listed port as UDP, Nmap-style, even when the port
+    // specification did not carry an explicit `u:` qualifier.
+    if techniques.contains(&ScanTechnique::Udp) && !techniques.contains(&ScanTechnique::Connect) {
+        ports = ports
+            .into_iter()
+            .map(|(_, port)| (Protocol::Udp, port))
+            .collect();
     }
 
     let mut hosts: HashMap<IpAddr, HostResult> = HashMap::new();
@@ -308,7 +456,18 @@ async fn run_async(config: &ScanConfig, top_ports: &[u16]) -> Result<ScanOutcome
     if config.stealth.randomize_order {
         shuffle_jobs(&mut jobs, seed);
     }
-    for (address, port, proto, technique) in jobs {
+    #[cfg(feature = "ai")]
+    let total_jobs = jobs.len();
+    #[cfg(feature = "ai")]
+    let hour_of_day = SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|elapsed| ((elapsed.as_secs() / 3600) % 24) as u8)
+        .unwrap_or(0);
+    #[cfg(feature = "ai")]
+    let mut policy_delay = Duration::ZERO;
+    for (index, (address, port, proto, technique)) in jobs.into_iter().enumerate() {
+        #[cfg(not(feature = "ai"))]
+        let _ = index;
         let permit = match semaphore.clone().acquire_owned().await {
             Ok(permit) => permit,
             Err(_) => {
@@ -316,6 +475,36 @@ async fn run_async(config: &ScanConfig, top_ports: &[u16]) -> Result<ScanOutcome
             }
         };
         let delay = sampler.sample_with_jitter(&config.timing.scan_delay, config.stealth.jitter);
+        #[cfg(feature = "ai")]
+        if index % 256 == 255 {
+            let state = policy_counters.state(config, policy_rounds, aimd.loss_rate(), hour_of_day);
+            policy_rounds = policy_rounds.saturating_add(1);
+            match ai_policy.decide(&state) {
+                nosk_ai::Action::Backoff { delay_ms } => {
+                    policy_delay = Duration::from_millis(delay_ms.min(5_000));
+                }
+                nosk_ai::Action::ReduceConcurrency { factor } => {
+                    let factor = factor.clamp(0.05, 1.0);
+                    policy_delay =
+                        Duration::from_millis((((1.0 - factor) * 50.0).round() as u64).min(5_000));
+                }
+                nosk_ai::Action::Stop => {
+                    warn!(
+                        scanned = index,
+                        total_jobs, "AI policy requested a stop; truncating the sweep"
+                    );
+                    break;
+                }
+                nosk_ai::Action::Retry
+                | nosk_ai::Action::SwitchTechnique(_)
+                | nosk_ai::Action::Continue => {}
+            }
+        }
+        #[cfg(feature = "ai")]
+        if !policy_delay.is_zero() {
+            tokio::time::sleep(policy_delay).await;
+            policy_delay = Duration::ZERO;
+        }
         if !delay.is_zero() {
             tokio::time::sleep(delay).await;
         }
@@ -335,12 +524,17 @@ async fn run_async(config: &ScanConfig, top_ports: &[u16]) -> Result<ScanOutcome
         if let Err(err) = joined {
             warn!(error = %err, "probe task failed");
         }
+        #[cfg(feature = "ai")]
+        drain_verdicts_counted(&mut hosts, &mut verdict_rx, &mut policy_counters);
+        #[cfg(not(feature = "ai"))]
         drain_verdicts(&mut hosts, &mut verdict_rx);
     }
     // Every worker has finished and dropped its sender, so the channel is
     // closed and this drains the tail without blocking.
     drop(verdict_tx);
     while let Some(verdict) = verdict_rx.recv().await {
+        #[cfg(feature = "ai")]
+        policy_counters.record(&verdict);
         merge_verdict(&mut hosts, verdict);
     }
 
@@ -782,6 +976,7 @@ fn raw_technique(techniques: &[ScanTechnique]) -> ScanTechnique {
                     | ScanTechnique::Ack
                     | ScanTechnique::Sctp
                     | ScanTechnique::IpProto
+                    | ScanTechnique::Udp
             )
         })
         .unwrap_or(ScanTechnique::Syn)
@@ -854,6 +1049,10 @@ fn raw_outbound_packet(job: &RawJob, technique: ScanTechnique) -> OutboundPacket
                 build_sctp_init(job.key.src_port, job.key.dst_port, job.token, initial_tsn);
         }
         ScanTechnique::IpProto => {}
+        ScanTechnique::Udp => {
+            packet.src_port_override = Some(job.key.src_port);
+            packet.payload = udp_payload(job.key.dst_port);
+        }
         _ => {
             packet.src_port_override = Some(job.key.src_port);
             packet.tcp_seq = Some(job.token);
@@ -927,6 +1126,23 @@ pub async fn run_raw_with_zombie(
 /// [`DEFAULT_IP_PROTOCOLS`] set is used. Protocol qualifiers such as `s:` are
 /// ignored for this technique.
 pub async fn run_raw(config: &ScanConfig, top_ports: &[u16]) -> Result<ScanOutcome> {
+    run_raw_internal(config, top_ports, None).await
+}
+
+/// Execute a raw sweep with an optional probe-payload provider.
+pub async fn run_raw_with_provider(
+    config: &ScanConfig,
+    top_ports: &[u16],
+    provider: Option<&dyn crate::hook::ProbePayloadProvider>,
+) -> Result<ScanOutcome> {
+    run_raw_internal(config, top_ports, provider).await
+}
+
+async fn run_raw_internal(
+    config: &ScanConfig,
+    top_ports: &[u16],
+    provider: Option<&dyn crate::hook::ProbePayloadProvider>,
+) -> Result<ScanOutcome> {
     use crate::correlation::stateless::StatelessStore;
     use crate::correlation::CorrelationStore;
     use nosk_transport::{RawTransport, Transport};
@@ -941,21 +1157,43 @@ pub async fn run_raw(config: &ScanConfig, top_ports: &[u16]) -> Result<ScanOutco
                 .into(),
         ));
     }
-    if !raw_available() {
+    let started = SystemTime::now();
+    let clock = Instant::now();
+    let all_interfaces = interfaces()?;
+    let interface = select_interface(&all_interfaces, config.interface.as_deref())?;
+    let use_l2 = config.transport == TransportChoice::L2;
+    if use_l2 {
+        if !l2_available() {
+            return Err(Error::TransportUnavailable(
+                "the layer-2 backend requires Linux, root/CAP_NET_RAW and an interface with a MAC                  address"
+                    .into(),
+            ));
+        }
+        if interface.mac.is_none() || interface.first_ipv4().is_none() {
+            return Err(Error::TransportUnavailable(
+                "the selected interface needs both an IPv4 address and a MAC address for L2 \
+                 scanning"
+                    .into(),
+            ));
+        }
+    } else if !raw_available() {
         return Err(Error::Privilege(
             "raw transport",
             "raw sockets require root on this platform".into(),
         ));
     }
-    let started = SystemTime::now();
-    let clock = Instant::now();
-    let all_interfaces = interfaces()?;
-    let interface = select_interface(&all_interfaces, config.interface.as_deref())?;
     let targets = TargetSet::from_specs(config.targets.clone())
         .expand()
         .await?;
-    let ports = expand_ports(&config.ports, top_ports);
+    let mut ports = expand_ports(&config.ports, top_ports);
     let technique = raw_technique(&config.techniques);
+    if technique == ScanTechnique::Udp {
+        // `-s udp` treats every listed port as UDP, Nmap-style.
+        ports = ports
+            .into_iter()
+            .map(|(_, port)| (Protocol::Udp, port))
+            .collect();
+    }
     // IP-protocol probes are derived from the port specification; every other
     // technique scans the expanded ports.
     let protocols = if technique == ScanTechnique::IpProto {
@@ -973,7 +1211,11 @@ pub async fn run_raw(config: &ScanConfig, top_ports: &[u16]) -> Result<ScanOutco
         ScanTechnique::IpProto => protocols.clone(),
         _ => Vec::new(),
     };
-    let transport = RawTransport::open_for(&interface, &extra_protocols)?;
+    let transport: Box<dyn Transport> = if use_l2 {
+        Box::new(nosk_transport::L2Transport::open(&interface)?)
+    } else {
+        Box::new(RawTransport::open_for(&interface, &extra_protocols)?)
+    };
     let parallelism = config.timing.parallelism.clamp(1, 4096);
     let store = StatelessStore::new(parallelism.saturating_mul(2), 0);
     let timeout = probe_timeout(&config.timing).min(Duration::from_secs(5));
@@ -1019,6 +1261,21 @@ pub async fn run_raw(config: &ScanConfig, top_ports: &[u16]) -> Result<ScanOutco
                             technique,
                         },
                         token: initiate_tag,
+                    });
+                }
+            }
+            ScanTechnique::Udp => {
+                for (_proto, port) in &ports {
+                    let src_port = select_source_port(config.stealth.source_port, &mut rng);
+                    jobs_vec.push(RawJob {
+                        key: ProbeKey {
+                            dst_ip: *address,
+                            dst_port: *port,
+                            src_port,
+                            proto: Protocol::Udp,
+                            technique,
+                        },
+                        token: 0,
                     });
                 }
             }
@@ -1076,6 +1333,21 @@ pub async fn run_raw(config: &ScanConfig, top_ports: &[u16]) -> Result<ScanOutco
             };
             let key = job.key;
             let mut packet = raw_outbound_packet(&job, technique);
+            if let Some(provider) = provider {
+                let context = crate::hook::ProbeOverrideContext {
+                    target: key.dst_ip,
+                    port: key.dst_port,
+                    proto: key.proto,
+                    technique,
+                    attempt: 1,
+                };
+                if let Some(overridden) = provider.probe_override(&context) {
+                    packet.payload = overridden.payload;
+                    if let Some(flags) = overridden.tcp_flags {
+                        packet.tcp_flags = nosk_transport::TcpFlags::from_bits(flags);
+                    }
+                }
+            }
             packet.ttl_override = config.stealth.ttl;
             packet.tos_override = config.stealth.tos;
             packet.fragment_mtu = config.stealth.fragment;
@@ -1154,7 +1426,7 @@ pub async fn run_raw(config: &ScanConfig, top_ports: &[u16]) -> Result<ScanOutco
     let meta = ScanMeta {
         version: format!("noskscan {}", env!("CARGO_PKG_VERSION")),
         args: String::new(),
-        backend: "raw".to_string(),
+        backend: if use_l2 { "l2" } else { "raw" }.to_string(),
         interface: Some(interface.name.clone()),
         started,
     };
@@ -1163,7 +1435,7 @@ pub async fn run_raw(config: &ScanConfig, top_ports: &[u16]) -> Result<ScanOutco
         meta,
         summary,
         promotions,
-        backend: "raw",
+        backend: if use_l2 { "l2" } else { "raw" },
         interface: interface.name,
     })
 }
@@ -1260,6 +1532,19 @@ pub(crate) fn merge_verdict(hosts: &mut HashMap<IpAddr, HostResult>, verdict: Sc
     host.ports.push(result);
     host.ports
         .sort_by_key(|entry| (entry.port, entry.proto.number()));
+}
+
+/// Drain verdicts into the host map while counting states for the AI policy.
+#[cfg(feature = "ai")]
+fn drain_verdicts_counted(
+    hosts: &mut HashMap<IpAddr, HostResult>,
+    verdicts: &mut mpsc::UnboundedReceiver<ScanVerdict>,
+    counters: &mut PolicyCounters,
+) {
+    while let Ok(verdict) = verdicts.try_recv() {
+        counters.record(&verdict);
+        merge_verdict(hosts, verdict);
+    }
 }
 
 /// Drain every verdict currently queued on the channel into the host map.
@@ -1362,6 +1647,11 @@ pub(crate) fn build_promotions(mode: PromotionMode, hosts: &[HostResult]) -> Vec
     }
     events.sort_by_key(|event| event.target);
     events
+}
+
+/// Return `true` when the Linux layer-2 backend can be selected on this host.
+pub fn l2_available() -> bool {
+    is_privileged() && cfg!(target_os = "linux")
 }
 
 /// Return `true` when a raw backend could be selected on this host.
@@ -1745,6 +2035,48 @@ mod tests {
         assert_eq!(verdict.state, PortState::Open);
         assert_eq!(verdict.evidence.rtt, Duration::from_millis(2));
         assert!(matches!(verdict.provenance, Provenance::Active { .. }));
+    }
+
+    #[test]
+    fn raw_udp_technique_builds_udp_probes() {
+        assert_eq!(raw_technique(&[ScanTechnique::Udp]), ScanTechnique::Udp);
+        let job = RawJob {
+            key: ProbeKey {
+                dst_ip: "192.0.2.1".parse().expect("ip"),
+                dst_port: 53,
+                src_port: 40_000,
+                proto: Protocol::Udp,
+                technique: ScanTechnique::Udp,
+            },
+            token: 0,
+        };
+        let packet = raw_outbound_packet(&job, ScanTechnique::Udp);
+        assert_eq!(packet.proto, Protocol::Udp);
+        assert_eq!(packet.src_port_override, Some(40_000));
+        assert!(!packet.payload.is_empty(), "UDP probes carry a payload");
+        assert_eq!(packet.tcp_flags, TcpFlags::default());
+    }
+
+    #[test]
+    fn l2_backend_capability_is_gated() {
+        let config = technique_config(TransportChoice::L2, vec![ScanTechnique::Syn]);
+        match select_backend(&config) {
+            Ok(backend) => {
+                assert!(l2_available(), "L2 backend only when privileges allow it");
+                assert_eq!(backend.name, "l2");
+                assert!(backend.caps.raw && backend.caps.spoofing && backend.caps.l2);
+            }
+            Err(err) => {
+                assert!(
+                    !l2_available(),
+                    "L2 backend unavailable despite l2_available(): {err}"
+                );
+                assert!(
+                    err.to_string().contains("layer-2"),
+                    "error should name the layer-2 requirement: {err}"
+                );
+            }
+        }
     }
 
     #[test]

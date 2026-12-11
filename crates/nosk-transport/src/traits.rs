@@ -124,6 +124,20 @@ impl TcpFlags {
         }
     }
 
+    /// Build flags from a wire-format flag byte.
+    pub const fn from_bits(bits: u8) -> Self {
+        Self {
+            fin: bits & 0x01 != 0,
+            syn: bits & 0x02 != 0,
+            rst: bits & 0x04 != 0,
+            psh: bits & 0x08 != 0,
+            ack: bits & 0x10 != 0,
+            urg: bits & 0x20 != 0,
+            ece: bits & 0x40 != 0,
+            cwr: bits & 0x80 != 0,
+        }
+    }
+
     /// Return the wire-format flag byte.
     pub const fn bits(self) -> u8 {
         (self.fin as u8)

@@ -45,6 +45,8 @@ yetenekler sessiz bir emülasyon yerine açıklayıcı bir hata üretir.
 - [Servis ve sürüm algılama](#service-and-version-detection)
 - [İşletim sistemi parmak izi tespiti](#os-fingerprinting)
 - [Zenginleştirme](#enrichment)
+- [WASM eklentileri](#wasm-extensions)
+- [Yapay zekâ prob politikası](#ai-probe-policy)
 - [Çıktı biçimleri](#output-formats)
 - [Yapılandırma dosyası](#configuration-file)
 - [İmzalı paketler](#signed-packs)
@@ -66,7 +68,7 @@ yetenekler sessiz bir emülasyon yerine açıklayıcı bir hata üretir.
 - **Yükseltme (promotion) hattı.** Birleşik bir `ScanVerdict` kanalı tek bir
   birleştiriciyi besler; yükseltme politikası
   (`--promote on-any-response|on-open-only|never`) hangi ana makinelerin yavaş
-  servis/sürüm ve işletim sistemi probe'ları alacağına karar verir.
+  servis/sürüm ve işletim sistemi probları alacağına karar verir.
   `--promote never` taramayı yalnızca sweep olarak tutar.
 - **Tek bir trait arkasında birden çok taşıyıcı.** Asenkron işletim sistemi
   soketleri, ham IPv4 (`IPPROTO_RAW`) ve Linux `AF_PACKET` katman 2; her biri
@@ -77,12 +79,12 @@ yetenekler sessiz bir emülasyon yerine açıklayıcı bir hata üretir.
   makineler MAC adreslerini her rapora taşır.
 - **Platformlar arası ICMP keşfi.** macOS ve Linux üzerinde ayrıcalıklı ICMP echo
   keşfi; ayrıcalıklar kullanılamadığında otomatik TCP geri düşüşü.
-- **Paket güdümlü servis/sürüm algılama.** İmzalı bir pakette gönderilen 50 probe
+- **Paket güdümlü servis/sürüm algılama.** İmzalı bir pakette gönderilen 50 prob
   ve 95 eşleşme kuralı; HTTP, TLS, SSH, FTP, SMTP, POP3, IMAP, veritabanları,
   mesaj aracıları, konteyner/orkestrasyon API'leri, uzak masaüstleri, X11 ve UDP
   DNS/NTP/SNMP/mDNS/SSDP kapsanır. Eşzamanlı (32 oturum), kesin/yumuşak güven
   düzeyi ve yanıt önbellekleme ile.
-- **İşletim sistemi parmak izi tespiti.** Nmap tarzı 16 probe'luk bir set
+- **İşletim sistemi parmak izi tespiti.** Nmap tarzı 16 probdan oluşan bir set
   (SEQ/OPS/WIN/ECN, T1–T7, U1, IE) TTL/pencere/DF/IP-ID/MSS/seçenek
   sırası/dizi gözlemlerini çıkarır ve bunları Linux, Windows, BSD, macOS, Solaris,
   Android ve gömülü cihazları kapsayan **83 imzadan oluşan imzalı korpusla**
@@ -91,12 +93,20 @@ yetenekler sessiz bir emülasyon yerine açıklayıcı bir hata üretir.
   bir hız sınırlayıcı, gerçek ters DNS ve etkin tarama sonuçlarının üzerine asla
   yazmayan atfedilebilir bulgular sunan Shodan InternetDB, OSV ve Vulners
   sağlayıcıları.
+- **WASM eklentileri (isteğe bağlı).** Manifest güdümlü, varsayılan olarak
+  reddeden (deny-by-default) yeteneklere sahip gerçek bir wasmtime çalışma
+  zamanı; yakıt (fuel)/bellek/duvar saati bütçeleri ve üç örnek modülle birlikte
+  ayrı prob oluşturucu, algılayıcı ve dönüştürücü dikişleri.
+- **Yapay zekâ prob politikası (isteğe bağlı).** ONNX Runtime çıkarımı, paketle
+  birlikte gelen bir fixture modeli ve oturum önbellekleme ile 12 özellikli bir
+  tarama durumu politikası; geri düşüş olarak sezgisel politika.
 - **Akışlı raporlar.** Her çıktı hedefi, tamamlanan her ana makine kaydını yazar
   ve hemen boşaltır (`--buffer` tüm belgenin işlenmesini geri getirir); XML
   çıktısı CI'da Nmap DTD'sine göre doğrulanır.
-- **Geniş ham teknik kapsamı.** SYN/FIN/NULL/XMAS/ACK, **SCTP INIT**,
-  **IP protokolü** ve **idle/zombie** taramaları; asenkron arka uçlarda
-  yeteneklerin açıkça düşürülmesiyle.
+- **Geniş taşıyıcı/teknik kapsamı.** Asenkron TCP/UDP, ham IPv4
+  SYN/FIN/NULL/XMAS/ACK/UDP, **SCTP INIT**, **IP protokolü**, **idle/zombie** ve
+  seçilebilir Linux `AF_PACKET` katman-2 taşıyıcısı (`--transport l2`); her arka
+  uçta yeteneklerin açıkça düşürülmesiyle.
 - **İmzalı harici veri.** İkili dosyaya hiçbir parmak izi regex'i, işletim sistemi
   imzası, port tablosu veya politika modeli derlenmez. Her şey SHA-256 özetli
   Ed25519 ile imzalanmış paketlerden gelir.
@@ -107,7 +117,7 @@ yetenekler sessiz bir emülasyon yerine açıklayıcı bir hata üretir.
   komut olmadan Nmap tarzı çağrılar beklendiği gibi çalışır.
 - **IPv6 hedef üretimi.** 6Scan, RGen ve PMAPD ön filtre algoritmaları
   `nosk tga` üzerinden kullanılabilir.
-- **Sürüme hazır.** Tek bir komut, macOS ve Linux için sürümlü tarball'lar,
+- **Sürüm için hazır.** Tek bir komut, macOS ve Linux için sürümlü tarball'lar,
   bağımsız ikililer ve SHA-256 sağlama toplamları üretir; bunlar otomatik olarak
   GitHub Releases'e eklenir.
 
@@ -125,13 +135,13 @@ yetenekler sessiz bir emülasyon yerine açıklayıcı bir hata üretir.
 | SCTP INIT / IP protokolü taramaları | ✅ root | ✅ root / `CAP_NET_RAW` | ❌ |
 | Idle (zombie) taraması | ✅ root + zombie | ✅ root / `CAP_NET_RAW` + zombie | ❌ |
 | ICMP echo keşfi | ✅ root | ✅ root / `CAP_NET_RAW` | ❌ |
-| `AF_PACKET` katman-2 / ARP keşfi | ❌ (yalnızca Linux arka ucu) | ✅ root / `CAP_NET_RAW` | ❌ |
+| `AF_PACKET` katman-2: ARP keşfi + `--transport l2` taraması | ❌ (yalnızca Linux arka ucu) | ✅ root / `CAP_NET_RAW` | ❌ |
 | Servis/sürüm algılama | ✅ TCP + UDP | ✅ TCP + UDP | ✅ |
 | Etkin işletim sistemi parmak izi tespiti | ✅ ayrıcalıklı | ✅ ayrıcalıklı | ❌ (ham gerektirir) |
 | AF_XDP taşıyıcısı | ❌ derlenmemiş | ❌ derlenmemiş | ❌ |
 | Pasif yakalama (pcap) | ❌ derlenmemiş | ❌ derlenmemiş | ❌ |
-| WASM uzantı çalışma zamanı | ⚠️ yalnızca ABI dikişi | ⚠️ yalnızca ABI dikişi | ⚠️ yalnızca ABI dikişi |
-| ONNX AI politikası | ⚠️ yalnızca sezgisel | ⚠️ yalnızca sezgisel | ⚠️ yalnızca sezgisel |
+| WASM eklenti çalışma zamanı | ⚠️ yalnızca ABI dikişi | ⚠️ yalnızca ABI dikişi | ⚠️ yalnızca ABI dikişi |
+| ONNX yapay zekâ politikası | ⚠️ yalnızca sezgisel | ⚠️ yalnızca sezgisel | ⚠️ yalnızca sezgisel |
 
 Derlemeler CI'da Ubuntu ve macOS üzerinde çalıştırılır ve
 `x86_64-unknown-linux-gnu` ile `aarch64-unknown-linux-gnu` için çapraz
@@ -160,10 +170,10 @@ doğrulayın ve `nosk`'u `PATH`'inize koyun:
 
 ```sh
 # Example: macOS arm64
-curl -LO https://github.com/DexopT/NoskScan/releases/latest/download/noskscan-0.3.0-aarch64-apple-darwin.tar.gz
-shasum -a 256 -c noskscan-0.3.0-aarch64-apple-darwin.tar.gz.sha256
-tar -xzf noskscan-0.3.0-aarch64-apple-darwin.tar.gz
-sudo install -m 0755 noskscan-0.3.0-aarch64-apple-darwin/bin/nosk /usr/local/bin/nosk
+curl -LO https://github.com/DexopT/NoskScan/releases/latest/download/noskscan-0.4.0-aarch64-apple-darwin.tar.gz
+shasum -a 256 -c noskscan-0.4.0-aarch64-apple-darwin.tar.gz.sha256
+tar -xzf noskscan-0.4.0-aarch64-apple-darwin.tar.gz
+sudo install -m 0755 noskscan-0.4.0-aarch64-apple-darwin/bin/nosk /usr/local/bin/nosk
 nosk --version
 ```
 
@@ -191,8 +201,9 @@ Varsayılan derleme, neleri çalıştırabildiği konusunda bilinçli olarak dü
 | `raw` | ✅ | Ham IPv4 paket taşıyıcısı (SYN/FIN/NULL/XMAS/ACK), spoofing |
 | `async` | ✅ | Tokio TCP connect / UDP taraması |
 | `enrich` | ❌ | Tarama sonrası Shodan/OSV/Vulners zenginleştirmesi (bir TLS HTTP istemcisi bağlar) |
-| `ai` | ❌ | AI politika dikişi; henüz bir ONNX çalışma zamanı bağlı değil (0.4.0) |
-| `wasm` | ❌ | WASM uzantı ABI dikişi; henüz bir `wasmtime` çalışma zamanı bağlı değil (0.4.0) |
+| `ai` | ❌ | Prob politikası dikişi: varsayılan olarak sezgisel politika |
+| `onnx` | ❌ | `ai` özelliğini + ONNX Runtime çıkarımını etkinleştirir (`--ai-policy`) |
+| `wasm` | ❌ | wasmtime çalışma zamanı, yetenek bağlayıcısı ve üç uzantı dikişi |
 | `afxdp` | ❌ | AF_XDP sıfır kopyalı arka uç (0.5.0) |
 | `passive` | ❌ | Pasif yakalama arka ucu (0.5.0) |
 
@@ -200,7 +211,7 @@ Varsayılan derleme, neleri çalıştırabildiği konusunda bilinçli olarak dü
 
 ```console
 $ nosk --version
-nosk 0.3.0 (features: raw,async)
+nosk 0.4.0 (features: raw,async)
 ```
 
 Minimal derleme desteklenmeye devam eder ve CI'ın doğruladığı derleme budur:
@@ -209,23 +220,21 @@ Minimal derleme desteklenmeye devam eder ve CI'ın doğruladığı derleme budur
 cargo build --release --locked --no-default-features --features async,raw
 ```
 
-### 0.3.0'da eklenenler
+### 0.4.0'da eklenenler
 
-- **İşletim sistemi parmak izi tespiti**: tam 16 probe'luk set, etkin IPv4
-  parmak izi tespiti ve 83 imzadan oluşan imzalı korpus.
-- **SCTP INIT, IP protokolü ve idle/zombie** taraması ham arka uçta.
-- **Zenginleştirme**: Shodan/OSV/Vulners sağlayıcıları, gerçek ters DNS, hız
-  sınırlama ve atfedilebilir bulgular (isteğe bağlı `enrich` özelliği).
-- **Raporlar**: `--buffer` ile akışlı ana makine başına çıktı hedefleri, DTD ile
-  doğrulanan XML.
-- **Windows**: CI'da yalnızca async derleme; ham/L2/ICMP düşüşü yetenek sözleşmesi
-  tarafından ele alınır.
+- **WASM çalışma zamanı**: wasmtime destekli yetenek bağlayıcısı, ayrı prob
+  oluşturucu / algılayıcı / dönüştürücü dikişleri, bütçeler ve örnek modüller.
+- **ONNX politikası**: 12 özellikli durum, ONNX Runtime çıkarımı, fixture modeli
+  ve motor döngüsünde uygulama.
+- Önceki 0.3.x: işletim sistemi parmak izi tespiti (16 prob, 83 imza),
+  SCTP/IP protokolü/idle taraması, zenginleştirme sağlayıcıları, DTD ile
+  doğrulanan akışlı raporlar, Windows CI.
 
-Motor tarafındaki derin aşama hâlâ CLI içinde çalışır (probe paketinin sahibi
+Motor tarafındaki derin aşama hâlâ CLI içinde çalışır (prob paketinin sahibi
 CLI'dır); `nosk-core` yükseltmeleri ve eksiksiz sweep sonuçlarını yayar. Kalan
 kesin boşluklar için [docs/roadmap.md](docs/roadmap.md) dosyasına bakın.
 
-### Sürümü yerel olarak paketleme
+### Bir sürümü yerel olarak paketleme
 
 `scripts/package.sh`, geçerli ana makine veya açıkça belirtilen bir hedef için bir
 sürümü derler, hazırlar, doğrular ve arşivler:
@@ -293,11 +302,20 @@ sudo nosk scan 192.0.2.10 -p 1-1024 -s syn -e en0
 sudo nosk scan 192.0.2.10 -p 1024-4096 -s sctp
 sudo nosk scan 192.0.2.10 -s ip-proto
 
+# 9b2. Layer-2 scanning over AF_PACKET (Linux, root/CAP_NET_RAW).
+sudo nosk scan 192.0.2.10 -p 22,80,443 -s syn --transport l2 -e eth0
+
 # 9c. Active OS fingerprinting of promoted hosts (raw).
 sudo nosk scan 192.0.2.10 -p 22,80,443 -s syn --os --promote on-open-only
 
 # 9c2. Idle (zombie) scan; the zombie must have a predictable IP-ID.
 sudo nosk scan 192.0.2.10 -p 22,80,443 -s idle --zombie 192.0.2.50
+
+# 9d0. WASM detector/transformer/scanner extensions (build with --features wasm).
+nosk scan 192.0.2.10 -p 22,80,443 --wasm examples/wasm --script http-title --script redact-rfc1918
+
+# 9d1. ONNX probe policy (build with --features onnx).
+nosk scan 192.0.2.0/24 -p top:100 --ai-policy packs/rl-policies/policy.onnx
 
 # 9d. Post-scan enrichment (build with --features enrich).
 nosk scan 192.0.2.10 -p 22,80,443 --enrich shodan --enrich-rate 1
@@ -316,7 +334,7 @@ nosk tga 2001:db8::/32 --seed 2001:db8::1 --scan -p top:100
 | Teknik | Bayrak / yapılandırma | Arka uç | Notlar |
 | --- | --- | --- | --- |
 | TCP connect | `-s connect` (`-sT`) | async | Ayrıcalıksız, tam TCP el sıkışması |
-| UDP | `-s udp` | async | ICMP hata eşleştirmesi |
+| UDP | `-s udp` | async, raw, L2 | ICMP hata eşleştirmesi; ham/L2 veri birimleri (datagram) üretir |
 | SYN | `-s syn` (`-sS`) | raw IPv4 | Yarı açık, durum bilgisiz eşleştirme |
 | FIN | `-s fin` (`-sF`) | raw IPv4 | RFC'ye uygun `open\|filtered` |
 | NULL | `-s null` (`-sN`) | raw IPv4 | TCP bayrağı yok |
@@ -326,7 +344,7 @@ nosk tga 2001:db8::/32 --seed 2001:db8::1 --scan -p top:100
 | IP protokolü | `-s ip-proto` (`-sO`) | raw IPv4 | Protokole ulaşılamıyor → kapalı; herhangi bir yanıt → açık |
 | Idle (zombie) | `-s idle` (`-sI`) + `--zombie <IP>` | raw IPv4 | IP-ID farkı: +1 kapalı, +2 açık, aksi hâlde gürültü/filtrelenmiş |
 
-Ham teknikler, hedef/port çifti başına bir probe'u durum bilgisiz eşleştirme
+Ham teknikler, hedef/port çifti başına bir probu durum bilgisiz eşleştirme
 deposu üzerinden çalıştırır; TTL geçersiz kılmalarını, parçalanmayı, sahte
 (spoofed) kaynak adreslerini ve kaynak portu geçersiz kılmalarını dikkate alır.
 Ham tarama **yalnızca IPv4** içindir.
@@ -370,8 +388,8 @@ için `--no-service-detect`; zorla açmak için `--service-detect` / `-sV`). Tam
 veri güdümlüdür:
 
 1. Her **açık** TCP/UDP portu için imzalı servis paketinde `(port, protocol)` ile
-   probe'ları arayın.
-2. Pakette bir port için TCP probe'u yoksa genel yedekleri deneyin: bir NULL
+   probları arayın.
+2. Pakette bir port için TCP probu yoksa genel yedekleri deneyin: bir NULL
    banner okuması, bir HTTP isteği ve bir TLS ClientHello.
 3. Yanıtları, ürünler/sürümler için `$1`–`$9` yakalama ikamesi içeren sıralı
    regex kurallarıyla eşleştirin.
@@ -379,13 +397,13 @@ veri güdümlüdür:
    eşleşme bulunamazsa saklayın. Güven düzeyi belirli kesin eşleşmeler için 100,
    genel kesin eşleşmeler için 90 ve yumuşak/bilgilendirici eşleşmeler için
    55'tir.
-5. Gereksiz işi ve probe'ları önlemek için regex'leri ve özdeş yanıtları tarama
+5. Gereksiz işi ve probları önlemek için regex'leri ve özdeş yanıtları tarama
    boyunca önbelleğe alın.
 
 Gönderilen paket, en yaygın internet servisleri, TLS ile sarılmış uç noktalar,
 veritabanı el sıkışmaları, konteyner API'leri (Docker, Kubernetes),
 Elasticsearch/Kibana, uzak masaüstü, X11 ve UDP DNS/NTP/SNMP/mDNS/SSDP dahil
-olmak üzere **50 probe / 95 eşleşme kuralı** içerir. Algılama, sınırlı 32
+olmak üzere **50 prob / 95 eşleşme kuralı** içerir. Algılama, sınırlı 32
 oturumluk bir semaforla eşzamanlıdır; böylece geniş taramalar hızlı kalır.
 
 Örnek:
@@ -408,7 +426,7 @@ Host is UP (3 open ports)
 `--os`, yükseltme derin aşamasından sonra yalnızca yükseltilen ana makineler için
 çalışır:
 
-1. Ayrıcalıklı bir ana makinede **etkin set**, 16 Nmap tarzı probe'u
+1. Ayrıcalıklı bir ana makinede **etkin set**, 16 Nmap tarzı probu
    (TSEQ SEQ/OPS/WIN/ECN, T1–T7, U1, IE) gönderir ve yanıt başına gözlemleri
    çıkarır: TTL, TCP penceresi, DF, IP-ID, MSS, TCP seçenek sırası, zaman
    damgaları, bayraklar, dizi/onay numaraları ve ICMP tür/kod.
@@ -453,6 +471,63 @@ nosk scan 192.0.2.0/24 -p top:100 --enrich shodan --enrich osv --enrich-rate 2
   içinde yaşar.
 - Ters DNS zenginleştirmesi, `hostname` alanını yalnızca keşif zaten bir değer
   sağlamadıysa doldurur.
+
+---
+
+<a id="wasm-extensions"></a>
+
+## WASM eklentileri
+
+wasmtime çalışma zamanını bağlamak için `--features wasm` ile derleyin. Modüller,
+yanında `<name>.manifest.toml` eşlik dosyası bulunan `.wasm` (geliştirme için
+`.wat`) dosyalarıdır; modüller `--wasm <DIR>` (yinelenebilir), `$NOSK_SCRIPT_DIR`
+veya `packs/scripts/` üzerinden keşfedilir.
+
+```sh
+# List loaded modules and their seams/capabilities.
+nosk script list
+
+# Apply detectors and transformers after the deep phase.
+nosk scan 192.0.2.10 -p 22,80,443 --wasm examples/wasm --script http-title
+```
+
+Çalışma zamanı, manifestte bildirilen yetenekleri
+(`network = ["tcp"|"udp"|"dns"|"icmp"]`, `fs`, `secrets`, `intrusive`)
+**örnekleme** (instantiation) anında zorunlu kılar. Verilmemiş bir ana makine
+işlevini içe aktaran modül, herhangi bir komut yürütülmeden önce başarısız olur.
+Varsayılan bütçeler 100M yakıt (fuel), 64 MiB bellek, algılayıcı/dönüştürücü için
+5 sn duvar saati ve prob oluşturucular için 30 sn'dir; giriş noktaları ve JSON
+ABI'si `crates/nosk-wasm` içinde belgelenmiştir; örnekler
+[`examples/wasm/`](examples/wasm/README.md) altındadır.
+
+- **Prob oluşturucu (probe builder)** (`build`): yük baytlarını + TCP
+  bayraklarını döndürür. Yalnızca manifestinde `priority > 100` olan modüller
+  yerleşik probları geçersiz kılar; ham motor dağıtım sırasında bunlara başvurur.
+- **Algılayıcı (detector)** (`detect`): bir port sonucu alır ve
+  `HostResult.scripts` bulgularını ekler.
+- **Dönüştürücü (transformer)** (`transform`): raporlamadan önce uygulanan alan
+  yamalarını (adres, MAC, ana makine adı, servis/banner gizleme) döndürür.
+
+<a id="ai-probe-policy"></a>
+
+## Yapay zekâ prob politikası
+
+ONNX Runtime'ı bağlamak için `--features onnx` ile derleyin (yalnızca `ai`
+derlemesi sezgisel politikayı içerir). `--ai-policy <model.onnx>`, belgelenmiş
+sözleşmeye sahip bir model yükler: girdi `[1,12]` tarama durumu özellikleri,
+çıktı `[1,N]` eylem logitleri. Oturum önbelleğe alınır ve paylaşılır; motor
+asenkron dağıtım sırasında politikayı periyodik olarak değerlendirir ve geri
+çekilme, azaltılmış eşzamanlılık, teknik değişiklikleri veya durma uygular. Model
+yokken sezgisel politika çalışır ve `--mutate <0-3>` yük mutasyonunu denetler.
+
+Küçük bir fixture modeli
+[`packs/rl-policies/policy.onnx`](packs/rl-policies/) konumunda birlikte gelir;
+`packs/rl-policies/generate_policy.py` tarafından yeniden üretilebilir biçimde
+oluşturulur ve eylem eşlemesi `policy.json` içinde bulunur.
+
+```sh
+nosk scan 192.0.2.0/24 -p top:100 --ai-policy packs/rl-policies/policy.onnx
+```
 
 ---
 
@@ -530,7 +605,7 @@ kaldırıldı: hiç gerçekleşmeyen bir tarama şekillendirmesini ima ediyorlar
 
 Parmak izi verileri ikili dosyada değil, imzalı harici paketlerde yaşar:
 
-- `packs/service.nosk` — servis probe'ları, eşleşme kuralları ve `top:N` port
+- `packs/service.nosk` — servis probları, eşleşme kuralları ve `top:N` port
   tablosu
 - `packs/os.nosk` — işletim sistemi imzaları
 - `packs/manifest.toml` — güvenilen Ed25519 açık anahtarları
@@ -569,7 +644,7 @@ Katı bir bağımlılık yönüyle on bir kütüphane crate'i artı CLI ikilisi:
 | `nosk-report` | Normal, XML, JSON-lines, CSV, SARIF ve grep çıktı hedefleri |
 | `nosk-tga` | 6Scan, RGen ve PMAPD IPv6 hedef üretimi |
 | `nosk-ai` | Sezgisel politika, yük mutasyonu, protokol seçimi, trafik taklidi |
-| `nosk-wasm` | Kararlı WASM uzantı ABI dikişi |
+| `nosk-wasm` | Kararlı WASM eklenti ABI dikişi |
 | `nosk-enrich` | Tarama sonrası zenginleştirme sağlayıcı dikişi |
 | `nosk-cli` | `nosk` ikilisi |
 | `xtask` | Paket üretimi ve yerel kalite kapısı otomasyonu |
@@ -579,7 +654,7 @@ yok), birbirinin yerine geçebilen durum bilgili/durum bilgisiz eşleştirme
 depoları, imzalı harici veri ve tek uzantı ABI'si olarak WASM. Veri akışı ve
 ayrıntılar için [docs/architecture.md](docs/architecture.md) dosyasına bakın.
 
-Veri akışı: hedef genişletme → keşif (ARP/ICMP/TCP/UDP) → probe dağıtımı ve
+Veri akışı: hedef genişletme → keşif (ARP/ICMP/TCP/UDP) → prob dağıtımı ve
 eşleştirme → servis/sürüm algılama → raporlama.
 
 ---
@@ -621,7 +696,7 @@ Sürümler [`.github/workflows/release.yml`](.github/workflows/release.yml)
 tarafından etiket güdümlü olarak yönetilir:
 
 1. `v*` ile eşleşen bir etiket gönderin (örneğin
-   `git tag v0.3.0 && git push origin v0.3.0`).
+   `git tag v0.4.0 && git push origin v0.4.0`).
 2. CI, **macOS arm64**, **macOS x86_64**, **Linux x86_64** ve **Linux arm64**
    (`gcc-aarch64-linux-gnu` çapraz derlemesi) için sürüm ikilileri oluşturur.
 3. Her iş bir tarball, bağımsız bir ikili ve bir SHA-256 sağlama toplamı
@@ -654,18 +729,24 @@ Başlıca maddeler:
   yayımlanmıyor.
 - **AF_XDP ve pasif pcap**: bildirilen özellik bayrakları var, derlenmiş arka uç
   yok.
-- **WASM çalışma zamanı ve ONNX politikası**: ABI/sezgisel dikişler mevcut;
-  bağlanmış bir `wasmtime` veya `ort` çalışma zamanı yok.
-- **Ham UDP taraması** (asenkron UDP'den farklı olarak) uygulanmadı; diğer tüm
-  teknik varyantları ham arka uçta çalışır (idle, öngörülebilir bir zombie
-  gerektirir).
+- **WASM ve ONNX isteğe bağlıdır**: sürüm ikilileri varsayılan özelliklerle
+  (`raw,async`) derlenir ve wasmtime veya ONNX Runtime bağlamaz; etkinleştirmek
+  için `--features wasm`/`--features onnx` ile derleyin. ONNX politika
+  değerlendirmesi asenkron dağıtım döngüsüne bağlanmıştır; ham sweep yalnızca
+  sezgisel politikayı kullanır.
+- **Motor tarafındaki derin aşama**: yükseltmeler CLI tarafından tüketilir ve
+  `ScanPhase::Deep` ayrılmış ancak yayımlanmıyor; derin yol hâlâ
+  `StatefulStore` güdümlü paketler yerine asenkron işletim sistemi soketlerini
+  kullanır.
 - **Zenginleştirme**: isteğe bağlı `enrich` özelliğinin arkasında uygulandı;
   Vulners `NOSK_VULNERS_API_KEY` gerektirir. İmzalı bir güvenlik açığı paketi
   (`vuln.nosk`) bu sürümün parçası değildir — sağlayıcılar canlı API'leri sorgular.
 - **Tarama taşıyıcısı olarak katman-2**: `L2Transport` ARP keşfini destekler;
   motor onu henüz port taraması için seçmez.
-- **Şartnamedeki performans hedefleri** (1M pps AF_XDP, 100k pps ham) bu depoda
-  kıyaslanmamıştır.
+- **Kıyaslamalar**: permütasyon verimi, durum bilgili depo döngüleri, yükseltme
+  politikası, /8 sınırlı bellek kabul testi ve 100k ana makine çıktı hedefi verimi
+  mevcuttur; 1M pps AF_XDP/ham paket hızı kıyaslamaları hâlâ AF_XDP arka ucunu
+  gerektirir.
 
 `AF_PACKET`/ARP/ICMP için Linux çalışma zamanı davranışı CI'da derleme ile
 doğrulanır ancak bu geliştirme ortamında fiziksel Linux donanımında

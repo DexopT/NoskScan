@@ -233,7 +233,16 @@ The current CLI pipeline (`crates/nosk-cli/src/lib.rs`, `run_scan`) is:
     attributable results (`PassiveObservation.source`, `ScriptFinding.name`)
     that never overwrite active scan data. Reverse DNS fills only empty
     hostnames.
-12. **Reporting.** By default only open ports are retained. `nosk-report`
+12. **WASM extensions (opt-in).** A wasmtime runtime instantiates modules with
+    manifest-granted capabilities only; probe builders override raw payloads
+    above priority 100, detectors append findings after the deep phase, and
+    transformers patch host fields before reporting. Budgets: 100M fuel, 64 MiB,
+    5 s/30 s wall clock.
+13. **AI policy (opt-in).** `nosk-ai` builds a 12-feature scan state; the engine
+    loads `--ai-policy` through ONNX Runtime (or the heuristic), evaluates it
+    periodically during async dispatch, and applies backoff/concurrency/stop
+    actions. Raw sweeps use the heuristic only.
+14. **Reporting.** By default only open ports are retained. `nosk-report`
     streams the same `Report` view through every requested sink (header → each
     host flushed immediately → footer, with `--buffer` restoring whole-document
     rendering) to stdout or `--output-file`. The XML sink is validated against
@@ -244,17 +253,17 @@ The current CLI pipeline (`crates/nosk-cli/src/lib.rs`, `run_scan`) is:
 
 Scan backends:
 
-| Request | Async backend | Raw backend |
-| --- | --- | --- |
-| `connect` | yes | (not handled; async only) |
-| `udp` | yes | no (raw sweep is TCP-only) |
-| `syn`/`fin`/`null`/`xmas`/`ack` | no | yes (IPv4) |
-| `sctp`, `ip-proto` | no — explicit `TransportUnavailable` | yes |
-| `idle` (+ `--zombie`) | no | yes |
-| IPv6 targets | yes | no — explicit error |
-| Spoofed source | no | yes (`spoof_src`) |
-| Layer-2 frame transport | no | no — `L2Transport` exists but is not a CLI-selectable scan backend |
-| AF_XDP / passive | no | no (not compiled) |
+| Request | Async backend | Raw backend | L2 backend |
+| --- | --- | --- | --- |
+| `connect` | yes | (not handled; async only) | (not handled) |
+| `udp` | yes | yes | yes |
+| `syn`/`fin`/`null`/`xmas`/`ack` | no | yes (IPv4) | yes |
+| `sctp`, `ip-proto` | no — explicit `TransportUnavailable` | yes | yes |
+| `idle` (+ `--zombie`) | no | yes | no |
+| IPv6 targets | yes | no — explicit error | no |
+| Spoofed source | no | yes (`spoof_src`) | yes |
+| Layer-2 frame transport | no | no | yes (`--transport l2`) |
+| AF_XDP / passive | no | no (not compiled) | no |
 
 Discovery (`discovery_plan` in `engine.rs`):
 

@@ -5,6 +5,12 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 
+[features]
+default = []
+# Optional AI probe-policy seam. Pulls in nosk-ai (heuristic, or ONNX when its
+# `onnx` feature is enabled by the CLI); the default scan path is policy-free.
+ai = ["dep:nosk-ai"]
+
 [dependencies]
 nosk-common.workspace = true
 nosk-transport.workspace = true
@@ -15,7 +21,11 @@ rand.workspace = true
 rand_chacha.workspace = true
 etherparse.workspace = true
 ipnet.workspace = true
+nosk-ai = { workspace = true, optional = true }
 
 [[bench]]
 name = "correlation"
 harness = false
+
+[dev-dependencies]
+libc.workspace = true

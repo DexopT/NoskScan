@@ -1,0 +1,15 @@
+[module]
+name = "redact-rfc1918"
+kind = "transformer"
+abi_version = 1
+description = "Redacts RFC1918 host addresses and hostnames before reporting."
+
+[capabilities]
+network = []
+fs = false
+max_fuel = 1000000
+max_memory = 1048576
+wall_clock_ms = 1000
+
+[author]
+name = "NoskScan examples"

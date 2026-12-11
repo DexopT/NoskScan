@@ -5,6 +5,30 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 
+[features]
+default = []
+# The real wasmtime-backed extension runtime. Kept off by default so the
+# scanner binary does not link a JIT compiler unless scripts are requested.
+# `nosk-cli`'s `wasm` feature must enable this (see the crate documentation).
+runtime = [
+    "dep:wasmtime",
+    "dep:nosk-core",
+    "dep:serde_json",
+    "dep:sha2",
+    "dep:tracing",
+]
+
+[dev-dependencies]
+# ABI documents are JSON; tests exercise the wire types without the runtime.
+serde_json.workspace = true
+
 [dependencies]
 nosk-common.workspace = true
 serde.workspace = true
+toml.workspace = true
+# Only linked by the opt-in `runtime` feature.
+nosk-core = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
+sha2 = { workspace = true, optional = true }
+tracing = { workspace = true, optional = true }
+wasmtime = { workspace = true, optional = true }

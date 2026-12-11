@@ -53,6 +53,18 @@ jobs:
       - name: Build release (async only)
         run: cargo build --release --locked
 
+  # Exercise the opt-in runtime features (wasmtime + ONNX Runtime + enrichment).
+  # The default build stays lean; this job proves the feature-gated paths
+  # compile and their tests pass on a fresh Linux runner.
+  all-features:
+    name: All features
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Test all features
+        run: cargo test --workspace --all-features
+
   # Compile-check the Linux arm64 release target without needing an arm64
   # runner. This catches target-specific breakage in the transport layer
   # before the release workflow spends time cross-building it.

@@ -1,0 +1,16 @@
+[module]
+name = "syn-payload"
+kind = "probe_builder"
+abi_version = 1
+description = "Replaces the empty SYN probe payload with an HTTP/1.0 GET request."
+priority = 150
+
+[capabilities]
+network = []
+fs = false
+max_fuel = 1000000
+max_memory = 1048576
+wall_clock_ms = 1000
+
+[author]
+name = "NoskScan examples"

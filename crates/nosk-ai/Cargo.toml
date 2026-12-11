@@ -5,9 +5,31 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 
+[features]
+default = []
+# ONNX Runtime-backed probe policy. Enabling this feature pulls in `ort`, which
+# downloads a prebuilt ONNX Runtime shared library for the host target at build
+# time (network access required on the first build) and links it into the
+# binary. Neither `ort` nor ONNX Runtime is part of the default build.
+onnx = ["dep:ort"]
+
 [dependencies]
 nosk-common.workspace = true
 nosk-transport.workspace = true
 serde.workspace = true
 rand.workspace = true
 rand_chacha.workspace = true
+
+# Optional ONNX Runtime. Pinned exactly because `ort` is still on release
+# candidates; only enabled by the `onnx` feature. `download-binaries` fetches the
+# official prebuilt ONNX Runtime for macOS/Linux (x86_64/aarch64) at build time,
+# and `copy-dylibs` places the runtime library next to the build artifacts so
+# `cargo test --features onnx` can execute it.
+ort = { version = "=2.0.0-rc.10", optional = true, default-features = false, features = [
+    "std",
+    "download-binaries",
+    "copy-dylibs",
+] }
+
+[dev-dependencies]
+serde_json.workspace = true

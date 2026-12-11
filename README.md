@@ -44,6 +44,8 @@ descriptive error instead of silent emulation.
 - [Service and version detection](#service-and-version-detection)
 - [OS fingerprinting](#os-fingerprinting)
 - [Enrichment](#enrichment)
+- [WASM extensions](#wasm-extensions)
+- [AI probe policy](#ai-probe-policy)
 - [Output formats](#output-formats)
 - [Configuration file](#configuration-file)
 - [Signed packs](#signed-packs)
@@ -84,12 +86,20 @@ descriptive error instead of silent emulation.
 - **Post-scan enrichment (opt-in).** Shodan InternetDB, OSV and Vulners
   providers with a shared configurable rate limiter, real reverse DNS, and
   attributable findings that never overwrite active scan results.
+- **WASM extensions (opt-in).** A real wasmtime runtime with manifest-driven,
+  deny-by-default capabilities; separate probe-builder, detector, and
+  transformer seams with fuel/memory/wall-clock budgets and three example
+  modules.
+- **ONNX probe policy (opt-in).** A 12-feature scan-state policy with ONNX
+  Runtime inference, a shipped fixture model, session caching, and the
+  heuristic policy as fallback.
 - **Streaming reports.** Every sink writes each host record as it completes and
   flushes immediately (`--buffer` restores whole-document rendering); XML output
   is validated against the Nmap DTD in CI.
-- **Broad raw technique coverage.** SYN/FIN/NULL/XMAS/ACK, **SCTP INIT**,
-  **IP-protocol**, and **idle/zombie** scans, with explicit capability
-  degradation on async backends.
+- **Broad transport/technique coverage.** Async TCP/UDP, raw IPv4
+  SYN/FIN/NULL/XMAS/ACK/UDP, **SCTP INIT**, **IP-protocol**, **idle/zombie**,
+  and a selectable Linux `AF_PACKET` layer-2 transport (`--transport l2`), with
+  explicit capability degradation on every backend.
 - **Signed external data.** No fingerprint regex, OS signature, port table, or
   policy model is compiled into the binary. Everything comes from Ed25519-signed
   packs with SHA-256 digests.
@@ -116,7 +126,7 @@ descriptive error instead of silent emulation.
 | SCTP INIT / IP-protocol scans | ✅ root | ✅ root / `CAP_NET_RAW` | ❌ |
 | Idle (zombie) scan | ✅ root + zombie | ✅ root / `CAP_NET_RAW` + zombie | ❌ |
 | ICMP echo discovery | ✅ root | ✅ root / `CAP_NET_RAW` | ❌ |
-| `AF_PACKET` layer-2 / ARP discovery | ❌ (Linux-only backend) | ✅ root / `CAP_NET_RAW` | ❌ |
+| `AF_PACKET` layer-2: ARP discovery + `--transport l2` scanning | ❌ (Linux-only backend) | ✅ root / `CAP_NET_RAW` | ❌ |
 | Service/version detection | ✅ TCP + UDP | ✅ TCP + UDP | ✅ |
 | Active OS fingerprinting | ✅ privileged | ✅ privileged | ❌ (needs raw) |
 | AF_XDP transport | ❌ not compiled | ❌ not compiled | ❌ |
@@ -149,10 +159,10 @@ Download the file matching your platform from the
 
 ```sh
 # Example: macOS arm64
-curl -LO https://github.com/DexopT/NoskScan/releases/latest/download/noskscan-0.3.0-aarch64-apple-darwin.tar.gz
-shasum -a 256 -c noskscan-0.3.0-aarch64-apple-darwin.tar.gz.sha256
-tar -xzf noskscan-0.3.0-aarch64-apple-darwin.tar.gz
-sudo install -m 0755 noskscan-0.3.0-aarch64-apple-darwin/bin/nosk /usr/local/bin/nosk
+curl -LO https://github.com/DexopT/NoskScan/releases/latest/download/noskscan-0.4.0-aarch64-apple-darwin.tar.gz
+shasum -a 256 -c noskscan-0.4.0-aarch64-apple-darwin.tar.gz.sha256
+tar -xzf noskscan-0.4.0-aarch64-apple-darwin.tar.gz
+sudo install -m 0755 noskscan-0.4.0-aarch64-apple-darwin/bin/nosk /usr/local/bin/nosk
 nosk --version
 ```
 
@@ -179,8 +189,9 @@ The default build is deliberately honest about what it can execute:
 | `raw` | ✅ | Raw IPv4 packet transport (SYN/FIN/NULL/XMAS/ACK), spoofing |
 | `async` | ✅ | Tokio TCP connect / UDP scanning |
 | `enrich` | ❌ | Post-scan Shodan/OSV/Vulners enrichment (links a TLS HTTP client) |
-| `ai` | ❌ | AI policy seam; no ONNX runtime is linked yet (0.4.0) |
-| `wasm` | ❌ | WASM extension ABI seam; no `wasmtime` runtime is linked yet (0.4.0) |
+| `ai` | ❌ | Probe-policy seam: heuristic policy by default |
+| `onnx` | ❌ | Enables `ai` + ONNX Runtime inference (`--ai-policy`) |
+| `wasm` | ❌ | wasmtime runtime, capability linker and the three extension seams |
 | `afxdp` | ❌ | AF_XDP zero-copy backend (0.5.0) |
 | `passive` | ❌ | Passive capture backend (0.5.0) |
 
@@ -188,7 +199,7 @@ The default build is deliberately honest about what it can execute:
 
 ```console
 $ nosk --version
-nosk 0.3.0 (features: raw,async)
+nosk 0.4.0 (features: raw,async)
 ```
 
 The minimal build remains supported and is what CI verifies:
@@ -197,16 +208,14 @@ The minimal build remains supported and is what CI verifies:
 cargo build --release --locked --no-default-features --features async,raw
 ```
 
-### What 0.3.0 adds
+### What 0.4.0 adds
 
-- **OS fingerprinting**: full 16-probe suite, active IPv4 fingerprinting, and an
-  83-signature signed corpus.
-- **SCTP INIT, IP-protocol and idle/zombie** scanning on the raw backend.
-- **Enrichment**: Shodan/OSV/Vulners providers, real reverse DNS, rate limiting
-  and attributable findings (opt-in `enrich` feature).
-- **Reports**: streaming per-host sinks with `--buffer`, DTD-validated XML.
-- **Windows**: async-only build in CI, with raw/L2/ICMP degradation handled by the
-  capability contract.
+- **WASM runtime**: wasmtime-backed capability linker, separate probe-builder /
+  detector / transformer seams, budgets, and example modules.
+- **ONNX policy**: 12-feature state, ONNX Runtime inference, fixture model, and
+  engine-loop application.
+- Earlier 0.3.x: OS fingerprinting (16 probes, 83 signatures), SCTP/IP-proto/
+  idle scanning, enrichment providers, streaming DTD-valid reports, Windows CI.
 
 The engine-side deep phase still runs in the CLI (which owns the probe pack);
 `nosk-core` emits promotions and the complete sweep results. See
@@ -278,11 +287,20 @@ sudo nosk scan 192.0.2.10 -p 1-1024 -s syn -e en0
 sudo nosk scan 192.0.2.10 -p 1024-4096 -s sctp
 sudo nosk scan 192.0.2.10 -s ip-proto
 
+# 9b2. Layer-2 scanning over AF_PACKET (Linux, root/CAP_NET_RAW).
+sudo nosk scan 192.0.2.10 -p 22,80,443 -s syn --transport l2 -e eth0
+
 # 9c. Active OS fingerprinting of promoted hosts (raw).
 sudo nosk scan 192.0.2.10 -p 22,80,443 -s syn --os --promote on-open-only
 
 # 9c2. Idle (zombie) scan; the zombie must have a predictable IP-ID.
 sudo nosk scan 192.0.2.10 -p 22,80,443 -s idle --zombie 192.0.2.50
+
+# 9d0. WASM detector/transformer/scanner extensions (build with --features wasm).
+nosk scan 192.0.2.10 -p 22,80,443 --wasm examples/wasm --script http-title --script redact-rfc1918
+
+# 9d1. ONNX probe policy (build with --features onnx).
+nosk scan 192.0.2.0/24 -p top:100 --ai-policy packs/rl-policies/policy.onnx
 
 # 9d. Post-scan enrichment (build with --features enrich).
 nosk scan 192.0.2.10 -p 22,80,443 --enrich shodan --enrich-rate 1
@@ -299,7 +317,7 @@ nosk tga 2001:db8::/32 --seed 2001:db8::1 --scan -p top:100
 | Technique | Flag / config | Backend | Notes |
 | --- | --- | --- | --- |
 | TCP connect | `-s connect` (`-sT`) | async | Unprivileged, full TCP handshake |
-| UDP | `-s udp` | async | ICMP error correlation |
+| UDP | `-s udp` | async, raw, L2 | ICMP error correlation; raw/L2 craft datagrams |
 | SYN | `-s syn` (`-sS`) | raw IPv4 | Half-open, stateless correlation |
 | FIN | `-s fin` (`-sF`) | raw IPv4 | RFC-correct `open\|filtered` |
 | NULL | `-s null` (`-sN`) | raw IPv4 | No TCP flags |
@@ -424,6 +442,57 @@ nosk scan 192.0.2.0/24 -p top:100 --enrich shodan --enrich osv --enrich-rate 2
   matches. Passive observations live in `HostResult.passive`.
 - Reverse-DNS enrichment fills `hostname` only when discovery did not already
   provide one.
+
+---
+
+## WASM extensions
+
+Build with `--features wasm` to link the wasmtime runtime. Modules are
+`.wasm` (or `.wat` for development) files with a sidecar
+`<name>.manifest.toml`; modules are discovered from `--wasm <DIR>` (repeatable),
+`$NOSK_SCRIPT_DIR`, or `packs/scripts/`.
+
+```sh
+# List loaded modules and their seams/capabilities.
+nosk script list
+
+# Apply detectors and transformers after the deep phase.
+nosk scan 192.0.2.10 -p 22,80,443 --wasm examples/wasm --script http-title
+```
+
+The runtime enforces, at **instantiation** time, the capabilities declared in
+the manifest (`network = ["tcp"|"udp"|"dns"|"icmp"]`, `fs`, `secrets`,
+`intrusive`). A module that imports an ungranted host function fails before any
+instruction runs. Default budgets are 100M fuel, 64 MiB memory, 5 s
+detector/transformer wall clock, and 30 s for probe builders; entry points and
+the JSON ABI are documented in `crates/nosk-wasm`, with examples under
+[`examples/wasm/`](examples/wasm/README.md).
+
+- **Probe builder** (`build`): returns payload bytes + TCP flags. Only modules
+  with manifest `priority > 100` override built-in probes; the raw engine
+  consults them at dispatch.
+- **Detector** (`detect`): receives a port result and appends
+  `HostResult.scripts` findings.
+- **Transformer** (`transform`): returns field patches (address, MAC, hostname,
+  service/banner redaction) applied before reporting.
+
+## AI probe policy
+
+Build with `--features onnx` to link ONNX Runtime (the `ai`-only build ships the
+heuristic policy). `--ai-policy <model.onnx>` loads a model with the documented
+contract: input `[1,12]` scan-state features, output `[1,N]` action logits. The
+session is cached and shared; the engine evaluates the policy periodically
+during async dispatch, applying backoff, reduced concurrency, technique
+switches, or a stop. Without a model the heuristic policy runs, and
+`--mutate <0-3>` controls payload mutation.
+
+A tiny fixture model ships at [`packs/rl-policies/policy.onnx`](packs/rl-policies/),
+generated reproducibly by `packs/rl-policies/generate_policy.py`, together with
+its action mapping in `policy.json`.
+
+```sh
+nosk scan 192.0.2.0/24 -p top:100 --ai-policy packs/rl-policies/policy.onnx
+```
 
 ---
 
@@ -574,7 +643,7 @@ cargo check --workspace --all-targets --target aarch64-unknown-linux-gnu
 Releases are tag-driven by
 [`.github/workflows/release.yml`](.github/workflows/release.yml):
 
-1. Push a tag matching `v*` (for example `git tag v0.3.0 && git push origin v0.3.0`).
+1. Push a tag matching `v*` (for example `git tag v0.4.0 && git push origin v0.4.0`).
 2. CI builds release binaries for **macOS arm64**, **macOS x86_64**, **Linux
    x86_64**, and **Linux arm64** (`gcc-aarch64-linux-gnu` cross-compile).
 3. Each job packages a tarball, a standalone binary, and a SHA-256 checksum.
@@ -601,17 +670,22 @@ gap analysis lives in [docs/roadmap.md](docs/roadmap.md). The main items:
   still uses async OS sockets rather than a `StatefulStore`-backed packet path,
   and `ScanPhase::Deep` is reserved but not emitted yet.
 - **AF_XDP and passive pcap**: declared feature flags, no backends compiled.
-- **WASM runtime and ONNX policy**: ABI/heuristic seams exist; no `wasmtime` or
-  `ort` runtime is linked.
-- **Raw UDP scanning** (distinct from async UDP) is not implemented; all other
-  technique variants work on the raw backend (idle needs a predictable zombie).
+- **WASM and ONNX are opt-in**: release binaries are built with the default
+  features (`raw,async`) and do not link wasmtime or ONNX Runtime; build with
+  `--features wasm`/`--features onnx` to enable them. ONNX policy evaluation is
+  wired into the async dispatch loop; the raw sweep uses the heuristic only.
+- **Engine-side deep phase**: promotions are consumed by the CLI, and
+  `ScanPhase::Deep` is reserved but not emitted; the deep path still uses async
+  OS sockets rather than `StatefulStore`-driven packets.
 - **Enrichment**: implemented behind the opt-in `enrich` feature; Vulners needs
   `NOSK_VULNERS_API_KEY`. A signed vulnerability pack (`vuln.nosk`) is not part of
   this release — providers query live APIs.
 - **Layer-2 as a scan transport**: `L2Transport` powers ARP discovery; the engine
   does not yet select it for port scanning.
-- **Performance targets** from the specification (1M pps AF_XDP, 100k pps raw)
-  are not benchmarked in this repository.
+- **Benchmarks**: permutation throughput, stateful-store cycles, promotion
+  policy, a /8 bounded-memory acceptance test and 100k-host sink throughput are
+  in place; 1M pps AF_XDP/raw packet-rate benchmarks still need the AF_XDP
+  backend.
 
 Linux runtime behaviour for `AF_PACKET`/ARP/ICMP is compile-verified in CI but
 has not been exercised on physical Linux hardware in this development
