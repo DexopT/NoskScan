@@ -65,7 +65,8 @@ pub fn is_privileged() -> bool {
         #[cfg(target_os = "linux")]
         {
             // SAFETY: geteuid has no preconditions and cannot fail.
-            return unsafe { libc::geteuid() == 0 } || has_net_raw_capability();
+            let euid_is_root = unsafe { libc::geteuid() == 0 };
+            euid_is_root || has_net_raw_capability()
         }
         #[cfg(not(target_os = "linux"))]
         {
