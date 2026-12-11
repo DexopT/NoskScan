@@ -1,0 +1,74 @@
+[[signatures]]
+name = "Linux 5.x-6.x"
+accuracy = 92
+tests = [
+    [
+    "TTL",
+    "^6[0-4]$",
+],
+    [
+    "WINDOW",
+    "^(64240|64860|65535)$",
+],
+]
+cpe = ["cpe:/o:linux:linux_kernel:6"]
+
+[[signatures]]
+name = "Linux 4.x"
+accuracy = 88
+tests = [
+    [
+    "TTL",
+    "^6[0-4]$",
+],
+    [
+    "WINDOW",
+    "^(29200|5840)$",
+],
+]
+cpe = ["cpe:/o:linux:linux_kernel:4"]
+
+[[signatures]]
+name = "Windows 10/11"
+accuracy = 90
+tests = [
+    [
+    "TTL",
+    "^12[0-8]$",
+],
+    [
+    "WINDOW",
+    "^(64240|65535|8192)$",
+],
+]
+cpe = ["cpe:/o:microsoft:windows:10"]
+
+[[signatures]]
+name = "FreeBSD 13+"
+accuracy = 85
+tests = [
+    [
+    "TTL",
+    "^6[0-4]$",
+],
+    [
+    "WINDOW",
+    "^65535$",
+],
+]
+cpe = ["cpe:/o:freebsd:freebsd:13"]
+
+[[signatures]]
+name = "macOS 13+"
+accuracy = 80
+tests = [
+    [
+    "TTL",
+    "^6[0-4]$",
+],
+    [
+    "WINDOW",
+    "^(65535|65536)$",
+],
+]
+cpe = ["cpe:/o:apple:macos:13"]

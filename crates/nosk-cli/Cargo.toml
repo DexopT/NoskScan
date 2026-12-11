@@ -1,0 +1,41 @@
+[package]
+name = "nosk-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "The noskscan command-line interface."
+
+[[bin]]
+name = "nosk"
+path = "src/main.rs"
+
+[features]
+default = ["raw", "async", "ai", "wasm"]
+raw = []
+async = []
+afxdp = ["nosk-transport/afxdp"]
+passive = ["nosk-transport/passive"]
+ai = []
+wasm = []
+
+[dependencies]
+nosk-common.workspace = true
+nosk-core.workspace = true
+nosk-transport.workspace = true
+nosk-probes.workspace = true
+nosk-tga.workspace = true
+nosk-ai.workspace = true
+nosk-wasm.workspace = true
+nosk-enrich.workspace = true
+nosk-packs.workspace = true
+nosk-report.workspace = true
+tokio.workspace = true
+clap.workspace = true
+anyhow.workspace = true
+tracing.workspace = true
+humantime.workspace = true
+serde_json.workspace = true
+ipnet.workspace = true
+rand.workspace = true
+toml.workspace = true

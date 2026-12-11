@@ -1,0 +1,18 @@
+[package]
+name = "nosk-common"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Shared configuration, domain types, errors, logging and metrics for noskscan."
+
+[dependencies]
+serde.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+humantime.workspace = true
+ipnet.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

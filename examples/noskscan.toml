@@ -1,0 +1,32 @@
+# Example noskscan configuration.
+# Load with: nosk --config examples/noskscan.toml scan --skip-discovery
+
+targets = ["127.0.0.1"]
+ports = "22,80,443,8000-8100"
+
+[discovery]
+mode = "none"
+
+[timing]
+template = "t4"
+initial_rtt = "250ms"
+max_rtt = "5s"
+parallelism = 128
+retries = 1
+adaptive = true
+
+[stealth]
+ttl = 64
+source_port = "random"
+randomize_order = true
+
+[packs]
+directory = "packs"
+allow_unsigned = false
+
+[output]
+sinks = ["normal"]
+no_color = false
+
+[ai]
+mutate_level = 0

@@ -1,0 +1,104 @@
+name: Release
+
+# Tag pushes package every supported target and attach the artifacts to a
+# GitHub Release. Manual dispatches build the same artifacts but stop short of
+# publishing, so a release can be dry-run before tagging.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS arm64 (aarch64-apple-darwin)
+            os: macos-15
+            target: aarch64-apple-darwin
+            native: true
+          # Intel macOS runner image for the x86_64 build host.
+          - name: macOS x86_64 (x86_64-apple-darwin)
+            os: macos-15-intel
+            target: x86_64-apple-darwin
+            native: true
+          - name: Linux x86_64 (x86_64-unknown-linux-gnu)
+            os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            native: true
+          # Built on an x86_64 runner with a cross linker. This avoids relying
+          # on a specific arm64 hosted-runner label being enabled for the repo.
+          - name: Linux arm64 (aarch64-unknown-linux-gnu)
+            os: ubuntu-22.04
+            target: aarch64-unknown-linux-gnu
+            native: false
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Install aarch64 Linux cross linker
+        if: matrix.target == 'aarch64-unknown-linux-gnu'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu
+          echo "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc" >> "$GITHUB_ENV"
+
+      - name: Build release binary
+        run: cargo build --release --locked --target ${{ matrix.target }}
+
+      # The packager rebuilds (a no-op after the step above), stages bin/,
+      # packs/, examples/, README and VERSION, then tars and checksums them.
+      - name: Package release artifacts
+        run: ./scripts/package.sh --target ${{ matrix.target }} --out dist
+
+      - name: Verify packaged packs
+        # Cross-compiled binaries cannot execute on the build host; the
+        # packaged target's packs are still verified by native jobs.
+        if: matrix.native
+        run: |
+          package_dir=$(find dist -maxdepth 1 -type d -name 'noskscan-*' | head -n 1)
+          "$package_dir/bin/nosk" --packs-dir "$package_dir/packs" packs verify
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: noskscan-${{ matrix.target }}
+          path: |
+            dist/*.tar.gz
+            dist/*.sha256
+            dist/nosk-*
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    name: Publish GitHub Release
+    needs: build
+    # Only tag pushes publish. workflow_dispatch runs stop after the artifacts
+    # are uploaded, which keeps a manual build from creating a release.
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/*.tar.gz
+            dist/*.sha256
+          generate_release_notes: true

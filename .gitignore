@@ -1,0 +1,8 @@
+/target
+/dist
+**/*.rs.bk
+.DS_Store
+*.profraw
+
+# Development-only pack signing seed.
+packs/signing-seed

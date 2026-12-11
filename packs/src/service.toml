@@ -1,0 +1,2337 @@
+common_ports = [
+    80,
+    443,
+    22,
+    21,
+    25,
+    53,
+    110,
+    143,
+    3306,
+    3389,
+    445,
+    139,
+    8080,
+    8443,
+    8000,
+    8888,
+    6379,
+    11211,
+    27017,
+    5432,
+    5900,
+    23,
+    123,
+    161,
+    162,
+    389,
+    636,
+    993,
+    995,
+    1433,
+    1521,
+    2049,
+    2181,
+    2375,
+    2376,
+    3000,
+    5000,
+    5060,
+    5061,
+    5672,
+    5984,
+    5986,
+    6443,
+    7001,
+    8008,
+    8009,
+    8081,
+    853,
+    9090,
+    9200,
+    9300,
+    10000,
+    15672,
+    9042,
+    27018,
+    465,
+    587,
+    6667,
+    113,
+    119,
+    111,
+    873,
+    1883,
+    1900,
+    5353,
+    2222,
+    6000,
+    6001,
+    6002,
+    6003,
+    6004,
+    6005,
+    6006,
+    6007,
+    6008,
+    6009,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19,
+    20,
+    24,
+    26,
+    27,
+    28,
+    29,
+    30,
+    31,
+    32,
+    33,
+    34,
+    35,
+    36,
+    37,
+    38,
+    39,
+    40,
+    41,
+    42,
+    43,
+    44,
+    45,
+    46,
+    47,
+    48,
+    49,
+    50,
+    51,
+    52,
+    54,
+    55,
+    56,
+    57,
+    58,
+    59,
+    60,
+    61,
+    62,
+    63,
+    64,
+    65,
+    66,
+    67,
+    68,
+    69,
+    70,
+    71,
+    72,
+    73,
+    74,
+    75,
+    76,
+    77,
+    78,
+    79,
+    81,
+    82,
+    83,
+    84,
+    85,
+    86,
+    87,
+    88,
+    89,
+    90,
+    91,
+    92,
+    93,
+    94,
+    95,
+    96,
+    97,
+    98,
+    99,
+    100,
+    101,
+    102,
+    103,
+    104,
+    105,
+    106,
+    107,
+    108,
+    109,
+    112,
+    114,
+    115,
+    116,
+    117,
+    118,
+    120,
+    121,
+    122,
+    124,
+    125,
+    126,
+    127,
+    128,
+    129,
+    130,
+    131,
+    132,
+    133,
+    134,
+    135,
+    136,
+    137,
+    138,
+    140,
+    141,
+    142,
+    144,
+    145,
+    146,
+    147,
+    148,
+    149,
+    150,
+    151,
+    152,
+    153,
+    154,
+    155,
+    156,
+    157,
+    158,
+    159,
+    160,
+    163,
+    164,
+    165,
+    166,
+    167,
+    168,
+    169,
+    170,
+    171,
+    172,
+    173,
+    174,
+    175,
+    176,
+    177,
+    178,
+    179,
+    180,
+    181,
+    182,
+    183,
+    184,
+    185,
+    186,
+    187,
+    188,
+    189,
+    190,
+    191,
+    192,
+    193,
+    194,
+    195,
+    196,
+    197,
+    198,
+    199,
+    200,
+    201,
+    202,
+    203,
+    204,
+    205,
+    206,
+    207,
+    208,
+    209,
+    210,
+    211,
+    212,
+    213,
+    214,
+    215,
+    216,
+    217,
+    218,
+    219,
+    220,
+    221,
+    222,
+    223,
+    224,
+    225,
+    226,
+    227,
+    228,
+    229,
+    230,
+    231,
+    232,
+    233,
+    234,
+    235,
+    236,
+    237,
+    238,
+    239,
+    240,
+    241,
+    242,
+    243,
+    244,
+    245,
+    246,
+    247,
+    248,
+    249,
+    250,
+    251,
+    252,
+    253,
+    254,
+    255,
+    256,
+    257,
+    258,
+    259,
+    260,
+    261,
+    262,
+    263,
+    264,
+    265,
+    266,
+    267,
+    268,
+    269,
+    270,
+    271,
+    272,
+    273,
+    274,
+    275,
+    276,
+    277,
+    278,
+    279,
+    280,
+    281,
+    282,
+    283,
+    284,
+    285,
+    286,
+    287,
+    288,
+    289,
+    290,
+    291,
+    292,
+    293,
+    294,
+    295,
+    296,
+    297,
+    298,
+    299,
+    300,
+    301,
+    302,
+    303,
+    304,
+    305,
+    306,
+    307,
+    308,
+    309,
+    310,
+    311,
+    312,
+    313,
+    314,
+    315,
+    316,
+    317,
+    318,
+    319,
+    320,
+    321,
+    322,
+    323,
+    324,
+    325,
+    326,
+    327,
+    328,
+    329,
+    330,
+    331,
+    332,
+    333,
+    334,
+    335,
+    336,
+    337,
+    338,
+    339,
+    340,
+    341,
+    342,
+    343,
+    344,
+    345,
+    346,
+    347,
+    348,
+    349,
+    350,
+    351,
+    352,
+    353,
+    354,
+    355,
+    356,
+    357,
+    358,
+    359,
+    360,
+    361,
+    362,
+    363,
+    364,
+    365,
+    366,
+    367,
+    368,
+    369,
+    370,
+    371,
+    372,
+    373,
+    374,
+    375,
+    376,
+    377,
+    378,
+    379,
+    380,
+    381,
+    382,
+    383,
+    384,
+    385,
+    386,
+    387,
+    388,
+    390,
+    391,
+    392,
+    393,
+    394,
+    395,
+    396,
+    397,
+    398,
+    399,
+    400,
+    401,
+    402,
+    403,
+    404,
+    405,
+    406,
+    407,
+    408,
+    409,
+    410,
+    411,
+    412,
+    413,
+    414,
+    415,
+    416,
+    417,
+    418,
+    419,
+    420,
+    421,
+    422,
+    423,
+    424,
+    425,
+    426,
+    427,
+    428,
+    429,
+    430,
+    431,
+    432,
+    433,
+    434,
+    435,
+    436,
+    437,
+    438,
+    439,
+    440,
+    441,
+    442,
+    444,
+    446,
+    447,
+    448,
+    449,
+    450,
+    451,
+    452,
+    453,
+    454,
+    455,
+    456,
+    457,
+    458,
+    459,
+    460,
+    461,
+    462,
+    463,
+    464,
+    466,
+    467,
+    468,
+    469,
+    470,
+    471,
+    472,
+    473,
+    474,
+    475,
+    476,
+    477,
+    478,
+    479,
+    480,
+    481,
+    482,
+    483,
+    484,
+    485,
+    486,
+    487,
+    488,
+    489,
+    490,
+    491,
+    492,
+    493,
+    494,
+    495,
+    496,
+    497,
+    498,
+    499,
+    500,
+    501,
+    502,
+    503,
+    504,
+    505,
+    506,
+    507,
+    508,
+    509,
+    510,
+    511,
+    512,
+    513,
+    514,
+    515,
+    516,
+    517,
+    518,
+    519,
+    520,
+    521,
+    522,
+    523,
+    524,
+    525,
+    526,
+    527,
+    528,
+    529,
+    530,
+    531,
+    532,
+    533,
+    534,
+    535,
+    536,
+    537,
+    538,
+    539,
+    540,
+    541,
+    542,
+    543,
+    544,
+    545,
+    546,
+    547,
+    548,
+    549,
+    550,
+    551,
+    552,
+    553,
+    554,
+    555,
+    556,
+    557,
+    558,
+    559,
+    560,
+    561,
+    562,
+    563,
+    564,
+    565,
+    566,
+    567,
+    568,
+    569,
+    570,
+    571,
+    572,
+    573,
+    574,
+    575,
+    576,
+    577,
+    578,
+    579,
+    580,
+    581,
+    582,
+    583,
+    584,
+    585,
+    586,
+    588,
+    589,
+    590,
+    591,
+    592,
+    593,
+    594,
+    595,
+    596,
+    597,
+    598,
+    599,
+    600,
+    601,
+    602,
+    603,
+    604,
+    605,
+    606,
+    607,
+    608,
+    609,
+    610,
+    611,
+    612,
+    613,
+    614,
+    615,
+    616,
+    617,
+    618,
+    619,
+    620,
+    621,
+    622,
+    623,
+    624,
+    625,
+    626,
+    627,
+    628,
+    629,
+    630,
+    631,
+    632,
+    633,
+    634,
+    635,
+    637,
+    638,
+    639,
+    640,
+    641,
+    642,
+    643,
+    644,
+    645,
+    646,
+    647,
+    648,
+    649,
+    650,
+    651,
+    652,
+    653,
+    654,
+    655,
+    656,
+    657,
+    658,
+    659,
+    660,
+    661,
+    662,
+    663,
+    664,
+    665,
+    666,
+    667,
+    668,
+    669,
+    670,
+    671,
+    672,
+    673,
+    674,
+    675,
+    676,
+    677,
+    678,
+    679,
+    680,
+    681,
+    682,
+    683,
+    684,
+    685,
+    686,
+    687,
+    688,
+    689,
+    690,
+    691,
+    692,
+    693,
+    694,
+    695,
+    696,
+    697,
+    698,
+    699,
+    700,
+    701,
+    702,
+    703,
+    704,
+    705,
+    706,
+    707,
+    708,
+    709,
+    710,
+    711,
+    712,
+    713,
+    714,
+    715,
+    716,
+    717,
+    718,
+    719,
+    720,
+    721,
+    722,
+    723,
+    724,
+    725,
+    726,
+    727,
+    728,
+    729,
+    730,
+    731,
+    732,
+    733,
+    734,
+    735,
+    736,
+    737,
+    738,
+    739,
+    740,
+    741,
+    742,
+    743,
+    744,
+    745,
+    746,
+    747,
+    748,
+    749,
+    750,
+    751,
+    752,
+    753,
+    754,
+    755,
+    756,
+    757,
+    758,
+    759,
+    760,
+    761,
+    762,
+    763,
+    764,
+    765,
+    766,
+    767,
+    768,
+    769,
+    770,
+    771,
+    772,
+    773,
+    774,
+    775,
+    776,
+    777,
+    778,
+    779,
+    780,
+    781,
+    782,
+    783,
+    784,
+    785,
+    786,
+    787,
+    788,
+    789,
+    790,
+    791,
+    792,
+    793,
+    794,
+    795,
+    796,
+    797,
+    798,
+    799,
+    800,
+    801,
+    802,
+    803,
+    804,
+    805,
+    806,
+    807,
+    808,
+    809,
+    810,
+    811,
+    812,
+    813,
+    814,
+    815,
+    816,
+    817,
+    818,
+    819,
+    820,
+    821,
+    822,
+    823,
+    824,
+    825,
+    826,
+    827,
+    828,
+    829,
+    830,
+    831,
+    832,
+    833,
+    834,
+    835,
+    836,
+    837,
+    838,
+    839,
+    840,
+    841,
+    842,
+    843,
+    844,
+    845,
+    846,
+    847,
+    848,
+    849,
+    850,
+    851,
+    852,
+    854,
+    855,
+    856,
+    857,
+    858,
+    859,
+    860,
+    861,
+    862,
+    863,
+    864,
+    865,
+    866,
+    867,
+    868,
+    869,
+    870,
+    871,
+    872,
+    874,
+    875,
+    876,
+    877,
+    878,
+    879,
+    880,
+    881,
+    882,
+    883,
+    884,
+    885,
+    886,
+    887,
+    888,
+    889,
+    890,
+    891,
+    892,
+    893,
+    894,
+    895,
+    896,
+    897,
+    898,
+    899,
+    900,
+    901,
+    902,
+    903,
+    904,
+    905,
+    906,
+    907,
+    908,
+    909,
+    910,
+    911,
+    912,
+    913,
+    914,
+    915,
+    916,
+    917,
+    918,
+    919,
+    920,
+    921,
+    922,
+    923,
+    924,
+    925,
+    926,
+    927,
+    928,
+    929,
+    930,
+    931,
+    932,
+    933,
+    934,
+    935,
+    936,
+    937,
+    938,
+    939,
+    940,
+    941,
+    942,
+    943,
+    944,
+    945,
+    946,
+    947,
+]
+
+[[probes]]
+name = "ssh"
+protocol = "Tcp"
+ports = [
+    [
+    22,
+    22,
+],
+    [
+    2222,
+    2222,
+],
+]
+payload = ""
+post_delay = "50ms"
+
+[[probes]]
+name = "ftp"
+protocol = "Tcp"
+ports = [[
+    21,
+    21,
+]]
+payload = ""
+post_delay = "50ms"
+
+[[probes]]
+name = "smtp"
+protocol = "Tcp"
+ports = [
+    [
+    25,
+    25,
+],
+    [
+    587,
+    587,
+],
+]
+payload = "45484c4f206e6f736b7363616e2e6c6f63616c0d0a"
+post_delay = "50ms"
+
+[[probes]]
+name = "pop3"
+protocol = "Tcp"
+ports = [[
+    110,
+    110,
+]]
+payload = ""
+post_delay = "50ms"
+
+[[probes]]
+name = "imap"
+protocol = "Tcp"
+ports = [[
+    143,
+    143,
+]]
+payload = ""
+post_delay = "50ms"
+
+[[probes]]
+name = "telnet"
+protocol = "Tcp"
+ports = [[
+    23,
+    23,
+]]
+payload = ""
+post_delay = "50ms"
+
+[[probes]]
+name = "mysql"
+protocol = "Tcp"
+ports = [[
+    3306,
+    3306,
+]]
+payload = ""
+post_delay = "50ms"
+
+[[probes]]
+name = "postgres"
+protocol = "Tcp"
+ports = [[
+    5432,
+    5432,
+]]
+payload = "000000170003000075736572006e6f736b7363616e0000"
+post_delay = "50ms"
+
+[[probes]]
+name = "redis"
+protocol = "Tcp"
+ports = [[
+    6379,
+    6379,
+]]
+payload = "50494e470d0a"
+post_delay = "50ms"
+
+[[probes]]
+name = "memcached"
+protocol = "Tcp"
+ports = [[
+    11211,
+    11211,
+]]
+payload = "76657273696f6e0d0a"
+post_delay = "50ms"
+
+[[probes]]
+name = "mongodb"
+protocol = "Tcp"
+ports = [
+    [
+    27017,
+    27017,
+],
+    [
+    27018,
+    27018,
+],
+]
+payload = "3a0000000100000000000000d40700000000000061646d696e2e24636d640000000000ffffffff130000001069736d6173746572000100000000"
+post_delay = "50ms"
+
+[[probes]]
+name = "rdp"
+protocol = "Tcp"
+ports = [[
+    3389,
+    3389,
+]]
+payload = "030000130ee000000000000100080003000000"
+post_delay = "50ms"
+
+[[probes]]
+name = "vnc"
+protocol = "Tcp"
+ports = [
+    [
+    5900,
+    5900,
+],
+    [
+    5901,
+    5901,
+],
+]
+payload = ""
+post_delay = "50ms"
+
+[[probes]]
+name = "irc"
+protocol = "Tcp"
+ports = [[
+    6667,
+    6667,
+]]
+payload = "434150204c530d0a"
+post_delay = "50ms"
+
+[[probes]]
+name = "mssql"
+protocol = "Tcp"
+ports = [[
+    1433,
+    1433,
+]]
+payload = "1201002f0000010000001a00060100200001020021000103002200040400260001ff00000000000000000000000000"
+post_delay = "50ms"
+
+[[probes]]
+name = "zookeeper"
+protocol = "Tcp"
+ports = [[
+    2181,
+    2181,
+]]
+payload = "73727672"
+post_delay = "50ms"
+
+[[probes]]
+name = "cassandra"
+protocol = "Tcp"
+ports = [[
+    9042,
+    9042,
+]]
+payload = "0400000001000000160001000b43514c5f56455253494f4e0005332e302e30"
+post_delay = "50ms"
+
+[[probes]]
+name = "ldap"
+protocol = "Tcp"
+ports = [[
+    389,
+    389,
+]]
+payload = "300c020101600702010304008000"
+post_delay = "50ms"
+
+[[probes]]
+name = "rsync"
+protocol = "Tcp"
+ports = [[
+    873,
+    873,
+]]
+payload = ""
+post_delay = "50ms"
+
+[[probes]]
+name = "nntp"
+protocol = "Tcp"
+ports = [[
+    119,
+    119,
+]]
+payload = ""
+post_delay = "50ms"
+
+[[probes]]
+name = "ident"
+protocol = "Tcp"
+ports = [[
+    113,
+    113,
+]]
+payload = "3131332c2038300d0a"
+post_delay = "50ms"
+
+[[probes]]
+name = "x11"
+protocol = "Tcp"
+ports = [[
+    6000,
+    6009,
+]]
+payload = ""
+post_delay = "50ms"
+
+[[probes]]
+name = "rpcbind"
+protocol = "Tcp"
+ports = [[
+    111,
+    111,
+]]
+payload = "000000010000000000000002000186a00000000200000000000000000000000000000000"
+post_delay = "50ms"
+
+[[probes]]
+name = "mqtt"
+protocol = "Tcp"
+ports = [[
+    1883,
+    1883,
+]]
+payload = "100c00044d5154540402003c0000"
+post_delay = "50ms"
+
+[[probes]]
+name = "http"
+protocol = "Tcp"
+ports = [
+    [
+    80,
+    80,
+],
+    [
+    3000,
+    3000,
+],
+    [
+    5000,
+    5000,
+],
+    [
+    8000,
+    8000,
+],
+    [
+    8008,
+    8008,
+],
+    [
+    8080,
+    8080,
+],
+    [
+    8081,
+    8081,
+],
+    [
+    8888,
+    8888,
+],
+    [
+    9000,
+    9000,
+],
+    [
+    9090,
+    9090,
+],
+    [
+    10000,
+    10000,
+],
+]
+payload = "474554202f20485454502f312e300d0a486f73743a207b686f73747d0d0a557365722d4167656e743a206e6f736b7363616e0d0a0d0a"
+post_delay = "50ms"
+
+[[probes]]
+name = "elasticsearch"
+protocol = "Tcp"
+ports = [[
+    9200,
+    9200,
+]]
+payload = "474554202f20485454502f312e300d0a486f73743a207b686f73747d0d0a557365722d4167656e743a206e6f736b7363616e0d0a0d0a"
+post_delay = "50ms"
+
+[[probes]]
+name = "kibana"
+protocol = "Tcp"
+ports = [[
+    5601,
+    5601,
+]]
+payload = "474554202f6170692f73746174757320485454502f312e300d0a486f73743a207b686f73747d0d0a557365722d4167656e743a206e6f736b7363616e0d0a0d0a"
+post_delay = "50ms"
+
+[[probes]]
+name = "docker"
+protocol = "Tcp"
+ports = [[
+    2375,
+    2375,
+]]
+payload = "474554202f76657273696f6e20485454502f312e300d0a486f73743a207b686f73747d0d0a557365722d4167656e743a206e6f736b7363616e0d0a0d0a"
+post_delay = "50ms"
+
+[[probes]]
+name = "couchdb"
+protocol = "Tcp"
+ports = [[
+    5984,
+    5984,
+]]
+payload = "474554202f20485454502f312e300d0a486f73743a207b686f73747d0d0a557365722d4167656e743a206e6f736b7363616e0d0a0d0a"
+post_delay = "50ms"
+
+[[probes]]
+name = "rabbitmq"
+protocol = "Tcp"
+ports = [[
+    15672,
+    15672,
+]]
+payload = "474554202f6170692f6f7665727669657720485454502f312e300d0a486f73743a207b686f73747d0d0a557365722d4167656e743a206e6f736b7363616e0d0a0d0a"
+post_delay = "50ms"
+
+[[probes]]
+name = "tls-web"
+protocol = "Tcp"
+ports = [
+    [
+    443,
+    443,
+],
+    [
+    8443,
+    8443,
+],
+    [
+    9443,
+    9443,
+],
+]
+payload = "160301002d0100002903034e4f534b5343414e20202d207365727669636520646574656374696f6e207072000002002f0100"
+post_delay = "50ms"
+
+[[probes]]
+name = "winrm-tls"
+protocol = "Tcp"
+ports = [[
+    5986,
+    5986,
+]]
+payload = "160301002d0100002903034e4f534b5343414e20202d207365727669636520646574656374696f6e207072000002002f0100"
+post_delay = "50ms"
+
+[[probes]]
+name = "imaps"
+protocol = "Tcp"
+ports = [[
+    993,
+    993,
+]]
+payload = "160301002d0100002903034e4f534b5343414e20202d207365727669636520646574656374696f6e207072000002002f0100"
+post_delay = "50ms"
+
+[[probes]]
+name = "pop3s"
+protocol = "Tcp"
+ports = [[
+    995,
+    995,
+]]
+payload = "160301002d0100002903034e4f534b5343414e20202d207365727669636520646574656374696f6e207072000002002f0100"
+post_delay = "50ms"
+
+[[probes]]
+name = "smtps"
+protocol = "Tcp"
+ports = [[
+    465,
+    465,
+]]
+payload = "160301002d0100002903034e4f534b5343414e20202d207365727669636520646574656374696f6e207072000002002f0100"
+post_delay = "50ms"
+
+[[probes]]
+name = "ldaps"
+protocol = "Tcp"
+ports = [[
+    636,
+    636,
+]]
+payload = "160301002d0100002903034e4f534b5343414e20202d207365727669636520646574656374696f6e207072000002002f0100"
+post_delay = "50ms"
+
+[[probes]]
+name = "dot"
+protocol = "Tcp"
+ports = [[
+    853,
+    853,
+]]
+payload = "160301002d0100002903034e4f534b5343414e20202d207365727669636520646574656374696f6e207072000002002f0100"
+post_delay = "50ms"
+
+[[probes]]
+name = "sips"
+protocol = "Tcp"
+ports = [[
+    5061,
+    5061,
+]]
+payload = "160301002d0100002903034e4f534b5343414e20202d207365727669636520646574656374696f6e207072000002002f0100"
+post_delay = "50ms"
+
+[[probes]]
+name = "k8s-tls"
+protocol = "Tcp"
+ports = [[
+    6443,
+    6443,
+]]
+payload = "160301002d0100002903034e4f534b5343414e20202d207365727669636520646574656374696f6e207072000002002f0100"
+post_delay = "50ms"
+
+[[probes]]
+name = "docker-tls"
+protocol = "Tcp"
+ports = [[
+    2376,
+    2376,
+]]
+payload = "160301002d0100002903034e4f534b5343414e20202d207365727669636520646574656374696f6e207072000002002f0100"
+post_delay = "50ms"
+
+[[probes]]
+name = "null"
+protocol = "Tcp"
+ports = []
+payload = ""
+post_delay = "50ms"
+
+[[probes]]
+name = "tls"
+protocol = "Tcp"
+ports = []
+payload = "160301002d0100002903034e4f534b5343414e20202d207365727669636520646574656374696f6e207072000002002f0100"
+post_delay = "50ms"
+
+[[probes]]
+name = "dns-tcp"
+protocol = "Tcp"
+ports = [[
+    53,
+    53,
+]]
+payload = "2b1a010000010000000000000776657273696f6e0462696e640000100003"
+post_delay = "50ms"
+
+[[probes]]
+name = "sip-tcp"
+protocol = "Tcp"
+ports = [[
+    5060,
+    5060,
+]]
+payload = "4f5054494f4e53207369703a6e6f736b7363616e406c6f63616c686f7374205349502f322e300d0a5669613a205349502f322e302f554450203132372e302e302e313a353036303b6272616e63683d7a39684734624b6e6f736b0d0a4d61782d466f7277617264733a2037300d0a46726f6d3a203c7369703a6e6f736b7363616e406c6f63616c686f73743e3b7461673d6e6f736b0d0a546f3a203c7369703a6e6f736b7363616e406c6f63616c686f73743e0d0a43616c6c2d49443a206e6f736b7363616e406c6f63616c686f73740d0a435365713a2031204f5054494f4e530d0a436f6e74656e742d4c656e6774683a20300d0a0d0a"
+post_delay = "50ms"
+
+[[probes]]
+name = "dns"
+protocol = "Udp"
+ports = [[
+    53,
+    53,
+]]
+payload = "2b1a010000010000000000000776657273696f6e0462696e640000100003"
+post_delay = "50ms"
+
+[[probes]]
+name = "ntp"
+protocol = "Udp"
+ports = [[
+    123,
+    123,
+]]
+payload = "1b0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+post_delay = "50ms"
+
+[[probes]]
+name = "snmp"
+protocol = "Udp"
+ports = [[
+    161,
+    161,
+]]
+payload = "302902010004067075626c6963a01c020400000000020100020100300e300c06082b060102010101000500"
+post_delay = "50ms"
+
+[[probes]]
+name = "mdns"
+protocol = "Udp"
+ports = [[
+    5353,
+    5353,
+]]
+payload = "000000000001000000000000095f7365727669636573075f646e732d7364045f756470056c6f63616c00000c0001"
+post_delay = "50ms"
+
+[[probes]]
+name = "ssdp"
+protocol = "Udp"
+ports = [[
+    1900,
+    1900,
+]]
+payload = "4d2d534541524348202a20485454502f312e310d0a484f53543a203233392e3235352e3235352e3235303a313930300d0a4d414e3a2022737364703a646973636f766572220d0a4d583a20310d0a53543a20737364703a616c6c0d0a0d0a"
+post_delay = "50ms"
+
+[[probes]]
+name = "sip"
+protocol = "Udp"
+ports = [[
+    5060,
+    5060,
+]]
+payload = "4f5054494f4e53207369703a6e6f736b7363616e406c6f63616c686f7374205349502f322e300d0a5669613a205349502f322e302f554450203132372e302e302e313a353036303b6272616e63683d7a39684734624b6e6f736b0d0a4d61782d466f7277617264733a2037300d0a46726f6d3a203c7369703a6e6f736b7363616e406c6f63616c686f73743e3b7461673d6e6f736b0d0a546f3a203c7369703a6e6f736b7363616e406c6f63616c686f73743e0d0a43616c6c2d49443a206e6f736b7363616e406c6f63616c686f73740d0a435365713a2031204f5054494f4e530d0a436f6e74656e742d4c656e6774683a20300d0a0d0a"
+post_delay = "50ms"
+
+[[matches]]
+probe_name = "ssh"
+pattern = '^SSH-([\d.]+)-OpenSSH_([^\s\r\n]+)'
+service = "ssh"
+product = "OpenSSH"
+version_tpl = "$2"
+cpe = ["cpe:/a:openbsd:openssh"]
+soft = false
+
+[[matches]]
+probe_name = "ssh"
+pattern = '^SSH-([\d.]+)-([A-Za-z][^\s\r\n]*)'
+service = "ssh"
+cpe = []
+soft = false
+
+[[matches]]
+probe_name = "ssh"
+pattern = "^SSH-"
+service = "ssh"
+cpe = []
+soft = false
+
+[[matches]]
+probe_name = "ftp"
+pattern = '(?i)^220[- ]\(?vsftpd[ /]?([0-9][^\s)]*)'
+service = "ftp"
+product = "vsftpd"
+version_tpl = "$1"
+cpe = []
+soft = false
+
+[[matches]]
+probe_name = "ftp"
+pattern = '(?i)^220[- ].*proftpd(?: server)?(?: version)?\s*([0-9.]+)?'
+service = "ftp"
+product = "ProFTPD"
+version_tpl = "$1"
+cpe = []
+soft = false
+
+[[matches]]
+probe_name = "ftp"
+pattern = "^220[- ]"
+service = "ftp"
+cpe = []
+soft = false
+
+[[matches]]
+probe_name = "smtp"
+pattern = "(?i)^220[- ].*postfix"
+service = "smtp"
+product = "Postfix"
+cpe = []
+soft = false
+
+[[matches]]
+probe_name = "smtp"
+pattern = '(?i)^220[- ].*exim\s+([0-9.]+)'
+service = "smtp"
+product = "Exim"
+version_tpl = "$1"
+cpe = []
+soft = false
+
+[[matches]]
+probe_name = "smtp"
+pattern = "(?i)^220[- ].*sendmail"
+service = "smtp"
+product = "Sendmail"
+cpe = []
+soft = false
+
+[[matches]]
+probe_name = "smtp"
+pattern = "^220[- ]"
+service = "smtp"
+cpe = []
+soft = false
+
+[[matches]]
+probe_name = "pop3"
+pattern = '(?i)^\+OK.*dovecot'
+service = "pop3"
+product = "Dovecot"
+cpe = []
+soft = false
+
+[[matches]]
+probe_name = "pop3"
+pattern = '^\+OK'
+service = "pop3"
+cpe = []
+soft = false
+
+[[matches]]
+probe_name = "imap"
+pattern = '(?i)^\* OK.*dovecot'
+service = "imap"
+product = "Dovecot"
+cpe = []
+soft = false
+
+[[matches]]
+probe_name = "imap"
+pattern = '^\* OK'
+service = "imap"
+cpe = []
+soft = false
+
+[[matches]]
+probe_name = "imap"
+pattern = '^\* CAPABILITY'
+service = "imap"
+cpe = []
+soft = false
+
+[[matches]]
+probe_name = "telnet"
+pattern = '^\x{FFFD}\x{FFFD}'
+service = "telnet"
+cpe = []
+soft = false
+
+[[matches]]
+probe_name = "telnet"
+pattern = '^[\x00-\x1f]{4}'
+service = "telnet"
+cpe = []
+soft = true
+
+[[matches]]
+probe_name = "mysql"
+pattern = '^\x0a([0-9]+\.[0-9]+\.[0-9]+)[^\x00]*MariaDB'
+service = "mysql"
+product = "MariaDB"
+version_tpl = "$1"
+cpe = []
+soft = false
+
+[[matches]]
+probe_name = "mysql"
+pattern = '^\x0a([0-9]+\.[0-9]+\.[0-9]+)\x00'
+service = "mysql"
+product = "MySQL"
+version_tpl = "$1"
+cpe = ["cpe:/a:mysql:mysql"]
+soft = false
+
+[[matches]]
+probe_name = "mysql"
+pattern = "mysql_native_password|caching_sha2_password"
+service = "mysql"
+product = "MySQL"
+cpe = []
+soft = false
+
+[[matches]]
+probe_name = "postgres"
+pattern = '^E\x00\x00\x00'
+service = "postgresql"
+product = "PostgreSQL"
+cpe = []
+soft = false
+
+[[matches]]
+probe_name = "postgres"
+pattern = "(?s)FATAL"
+service = "postgresql"
+product = "PostgreSQL"
+cpe = []
+soft = false
+
+[[matches]]
+probe_name = "redis"
+pattern = '^\+PONG'
+service = "redis"
+product = "Redis"
+cpe = []
+soft = false
+
+[[matches]]
+probe_name = "redis"
+pattern = "^-NOAUTH"
+service = "redis"
+product = "Redis"
+cpe = []
+soft = false
+
+[[matches]]
+probe_name = "redis"
+pattern = "^-ERR"
+service = "redis"
+product = "Redis"
+cpe = []
+soft = true
+
+[[matches]]
+probe_name = "memcached"
+pattern = '^VERSION\s+([^\r\n]+)'
+service = "memcached"
+product = "memcached"
+version_tpl = "$1"
+cpe = []
+soft = false
+
+[[matches]]
+probe_name = "memcached"
+pattern = "^ERROR"
+service = "memcached"
+product = "memcached"
+cpe = []
+soft = true
+
+[[matches]]
+probe_name = "mongodb"
+pattern = "(?s)ismaster|isWritablePrimary|maxWireVersion"
+service = "mongodb"
+product = "MongoDB"
+cpe = []
+soft = false
+
+[[matches]]
+probe_name = "rdp"
+pattern = '^\x03\x00'
+service = "ms-wbt-server"
+product = "Microsoft RDP"
+cpe = []
+soft = false
+
+[[matches]]
+probe_name = "vnc"
+pattern = '^RFB ([0-9]{3}\.[0-9]{3})'
+service = "vnc"
+product = "VNC"
+version_tpl = "$1"
+cpe = []
+soft = false
+
+[[matches]]
+probe_name = "irc"
+pattern = '^:\S+ (?:CAP|001|NOTICE|PING)'
+service = "irc"
+cpe = []
+soft = false
+
+[[matches]]
+probe_name = "mssql"
+pattern = '^\x04\x01'
+service = "ms-sql-s"
+product = "Microsoft SQL Server"
+cpe = []
+soft = false
+
+[[matches]]
+probe_name = "zookeeper"
+pattern = '(?i)^zookeeper version:\s*([^\r\n,]+)'
+service = "zookeeper"
+product = "Apache ZooKeeper"
+version_tpl = "$1"
+cpe = []
+soft = false
+
+[[matches]]
+probe_name = "cassandra"
+pattern = '^\x{FFFD}\x00\x00\x00\x02'
+service = "cassandra"
+product = "Apache Cassandra"
+cpe = []
+soft = false
+
+[[matches]]
+probe_name = "cassandra"
+pattern = '(?s)\x{FFFD}\x00\x00\x00\x02'
+service = "cassandra"
+product = "Apache Cassandra"
+cpe = []
+soft = true
+
+[[matches]]
+probe_name = "ldap"
+pattern = '\x61\x07\x0a\x01\x00'
+service = "ldap"
+product = "LDAP"
+cpe = []
+soft = false
+
+[[matches]]
+probe_name = "ldap"
+pattern = '^\x30[\x00-\x7f]{1,2}\x02\x01\x01'
+service = "ldap"
+product = "LDAP"
+cpe = []
+soft = true
+
+[[matches]]
+probe_name = "rsync"
+pattern = '^@RSYNCD:\s*([0-9.]+)'
+service = "rsync"
+product = "rsync"
+version_tpl = "$1"
+cpe = []
+soft = false
+
+[[matches]]
+probe_name = "nntp"
+pattern = "(?i)^20[01][- ].*NNTP"
+service = "nntp"
+product = "NNTP"
+cpe = []
+soft = false
+
+[[matches]]
+probe_name = "nntp"
+pattern = "^(?:200|201)[- ]"
+service = "nntp"
+cpe = []
+soft = true
+
+[[matches]]
+probe_name = "ident"
+pattern = '^\d+\s*,\s*\d+\s*:\s*(?:USERID|ERROR)'
+service = "ident"
+cpe = []
+soft = false
+
+[[matches]]
+probe_name = "ident"
+pattern = '^\d+\s*,\s*\d+\s*:'
+service = "ident"
+cpe = []
+soft = true
+
+[[matches]]
+probe_name = "x11"
+pattern = '^\x01\x00\x0b\x00'
+service = "x11"
+cpe = []
+soft = false
+
+[[matches]]
+probe_name = "rpcbind"
+pattern = '^\x00\x00\x00\x01\x00\x00\x00\x01\x00\x00\x00\x00'
+service = "rpcbind"
+product = "rpcbind"
+cpe = []
+soft = false
+
+[[matches]]
+probe_name = "mqtt"
+pattern = '^\x20\x02'
+service = "mqtt"
+product = "MQTT"
+cpe = []
+soft = false
+
+[[matches]]
+probe_name = "http"
+pattern = '(?im)^server:\s*nginx/([^\s\r\n]+)'
+service = "http"
+product = "nginx"
+version_tpl = "$1"
+cpe = ["cpe:/a:igor_sysoev:nginx"]
+soft = false
+
+[[matches]]
+probe_name = "http"
+pattern = '(?im)^server:\s*Apache/([^\s\r\n]+)'
+service = "http"
+product = "Apache httpd"
+version_tpl = "$1"
+cpe = ["cpe:/a:apache:http_server"]
+soft = false
+
+[[matches]]
+probe_name = "http"
+pattern = '(?im)^server:\s*Microsoft-IIS/([^\s\r\n]+)'
+service = "http"
+product = "Microsoft IIS"
+version_tpl = "$1"
+cpe = []
+soft = false
+
+[[matches]]
+probe_name = "http"
+pattern = '(?im)^server:\s*([^\r\n]+)'
+service = "http"
+product = "HTTP server"
+version_tpl = "$1"
+cpe = []
+soft = false
+
+[[matches]]
+probe_name = "http"
+pattern = '(?i)^HTTP/1\.[01]\s+\d{3}'
+service = "http"
+cpe = ["cpe:/a::http_server"]
+soft = false
+
+[[matches]]
+probe_name = "elasticsearch"
+pattern = '(?s)"cluster_name"\s*:\s*"([^"]*)"[^}]*"version"\s*:\s*\{[^}]*"number"\s*:\s*"([^"]*)"'
+service = "elasticsearch"
+product = "Elasticsearch"
+version_tpl = "$2"
+cpe = ["cpe:/a:elastic:elasticsearch"]
+soft = false
+
+[[matches]]
+probe_name = "elasticsearch"
+pattern = '(?s)"tagline"\s*:\s*"You Know, for Search"'
+service = "elasticsearch"
+product = "Elasticsearch"
+cpe = []
+soft = false
+
+[[matches]]
+probe_name = "kibana"
+pattern = '(?s)"version"\s*:\s*\{[^}]*"number"\s*:\s*"([^"]+)"'
+service = "kibana"
+product = "Kibana"
+version_tpl = "$1"
+cpe = []
+soft = false
+
+[[matches]]
+probe_name = "kibana"
+pattern = '(?s)"status"\s*:\s*\{[^}]*"overall"'
+service = "kibana"
+product = "Kibana"
+cpe = []
+soft = false
+
+[[matches]]
+probe_name = "docker"
+pattern = '(?s)"ApiVersion"\s*:\s*"([^"]+)"'
+service = "docker"
+product = "Docker Engine"
+version_tpl = "$1"
+cpe = []
+soft = false
+
+[[matches]]
+probe_name = "docker"
+pattern = '(?s)"Platform"\s*:\s*\{[^}]*"Name"\s*:\s*"([^"]*Docker[^"]*)"'
+service = "docker"
+product = "Docker Engine"
+cpe = []
+soft = false
+
+[[matches]]
+probe_name = "couchdb"
+pattern = '(?s)"couchdb"\s*:\s*"Welcome"[^}]*"version"\s*:\s*"([^"]+)"'
+service = "couchdb"
+product = "Apache CouchDB"
+version_tpl = "$1"
+cpe = []
+soft = false
+
+[[matches]]
+probe_name = "couchdb"
+pattern = '(?s)"vendor"\s*:\s*\{[^}]*"name"\s*:\s*"[^"]*Apache"'
+service = "couchdb"
+product = "Apache CouchDB"
+cpe = []
+soft = false
+
+[[matches]]
+probe_name = "rabbitmq"
+pattern = '(?s)"rabbitmq_version"\s*:\s*"([^"]+)"'
+service = "rabbitmq"
+product = "RabbitMQ"
+version_tpl = "$1"
+cpe = []
+soft = false
+
+[[matches]]
+probe_name = "tls-web"
+pattern = '^\x16\x03'
+service = "https"
+product = "TLS"
+cpe = ["cpe:/a::https_server"]
+soft = false
+
+[[matches]]
+probe_name = "winrm-tls"
+pattern = '^\x16\x03'
+service = "winrm"
+product = "Microsoft WinRM over TLS"
+cpe = []
+soft = false
+
+[[matches]]
+probe_name = "imaps"
+pattern = '^\x16\x03'
+service = "imaps"
+product = "IMAP over TLS"
+cpe = []
+soft = false
+
+[[matches]]
+probe_name = "pop3s"
+pattern = '^\x16\x03'
+service = "pop3s"
+product = "POP3 over TLS"
+cpe = []
+soft = false
+
+[[matches]]
+probe_name = "smtps"
+pattern = '^\x16\x03'
+service = "smtps"
+product = "SMTP over TLS"
+cpe = []
+soft = false
+
+[[matches]]
+probe_name = "ldaps"
+pattern = '^\x16\x03'
+service = "ldaps"
+product = "LDAP over TLS"
+cpe = []
+soft = false
+
+[[matches]]
+probe_name = "dot"
+pattern = '^\x16\x03'
+service = "domain-s"
+product = "DNS over TLS"
+cpe = []
+soft = false
+
+[[matches]]
+probe_name = "sips"
+pattern = '^\x16\x03'
+service = "sips"
+product = "SIP over TLS"
+cpe = []
+soft = false
+
+[[matches]]
+probe_name = "k8s-tls"
+pattern = '^\x16\x03'
+service = "kubernetes"
+product = "Kubernetes API"
+cpe = []
+soft = false
+
+[[matches]]
+probe_name = "docker-tls"
+pattern = '^\x16\x03'
+service = "docker"
+product = "Docker Engine over TLS"
+cpe = []
+soft = false
+
+[[matches]]
+probe_name = "null"
+pattern = '^SSH-([\d.]+)-OpenSSH_([^\s\r\n]+)'
+service = "ssh"
+product = "OpenSSH"
+version_tpl = "$2"
+cpe = []
+soft = false
+
+[[matches]]
+probe_name = "null"
+pattern = "^SSH-"
+service = "ssh"
+cpe = []
+soft = false
+
+[[matches]]
+probe_name = "null"
+pattern = "(?i)^220[- ].*postfix"
+service = "smtp"
+product = "Postfix"
+cpe = []
+soft = false
+
+[[matches]]
+probe_name = "null"
+pattern = '(?i)^220[- ].*exim\s+([0-9.]+)'
+service = "smtp"
+product = "Exim"
+version_tpl = "$1"
+cpe = []
+soft = false
+
+[[matches]]
+probe_name = "null"
+pattern = "^220[- ]"
+service = "ftp"
+cpe = []
+soft = false
+
+[[matches]]
+probe_name = "null"
+pattern = '(?i)^\+OK.*dovecot'
+service = "pop3"
+product = "Dovecot"
+cpe = []
+soft = false
+
+[[matches]]
+probe_name = "null"
+pattern = '^\+OK'
+service = "pop3"
+cpe = []
+soft = false
+
+[[matches]]
+probe_name = "null"
+pattern = '(?i)^\* OK.*dovecot'
+service = "imap"
+product = "Dovecot"
+cpe = []
+soft = false
+
+[[matches]]
+probe_name = "null"
+pattern = '^\* OK'
+service = "imap"
+cpe = []
+soft = false
+
+[[matches]]
+probe_name = "null"
+pattern = '^RFB ([0-9]{3}\.[0-9]{3})'
+service = "vnc"
+product = "VNC"
+version_tpl = "$1"
+cpe = []
+soft = false
+
+[[matches]]
+probe_name = "null"
+pattern = '^\x0a([0-9]+\.[0-9]+\.[0-9]+)\x00'
+service = "mysql"
+product = "MySQL"
+version_tpl = "$1"
+cpe = []
+soft = false
+
+[[matches]]
+probe_name = "null"
+pattern = "mysql_native_password|caching_sha2_password"
+service = "mysql"
+product = "MySQL"
+cpe = []
+soft = false
+
+[[matches]]
+probe_name = "null"
+pattern = '^E\x00\x00\x00'
+service = "postgresql"
+product = "PostgreSQL"
+cpe = []
+soft = false
+
+[[matches]]
+probe_name = "null"
+pattern = '^@RSYNCD:\s*([0-9.]+)'
+service = "rsync"
+product = "rsync"
+version_tpl = "$1"
+cpe = []
+soft = false
+
+[[matches]]
+probe_name = "null"
+pattern = "(?i)^20[01][- ].*NNTP"
+service = "nntp"
+product = "NNTP"
+cpe = []
+soft = false
+
+[[matches]]
+probe_name = "tls"
+pattern = '^\x16\x03'
+service = "tls"
+product = "TLS"
+cpe = []
+soft = false
+
+[[matches]]
+probe_name = "dns-tcp"
+pattern = '^\x2b\x1a'
+service = "dns"
+product = "DNS"
+cpe = []
+soft = false
+
+[[matches]]
+probe_name = "sip-tcp"
+pattern = '^SIP/2\.0\s+\d{3}'
+service = "sip"
+product = "SIP"
+cpe = []
+soft = false
+
+[[matches]]
+probe_name = "dns"
+pattern = '^\x2b\x1a'
+service = "dns"
+product = "DNS"
+cpe = []
+soft = false
+
+[[matches]]
+probe_name = "ntp"
+pattern = '^[\x1c\x23\x24]'
+service = "ntp"
+product = "NTP"
+cpe = []
+soft = false
+
+[[matches]]
+probe_name = "snmp"
+pattern = '\x02\x01\x00\x04\x06public'
+service = "snmp"
+product = "SNMP"
+cpe = []
+soft = false
+
+[[matches]]
+probe_name = "snmp"
+pattern = '^\x30[\x00-\x7f]'
+service = "snmp"
+product = "SNMP"
+cpe = []
+soft = true
+
+[[matches]]
+probe_name = "mdns"
+pattern = "(?is)_dns-sd|_services"
+service = "mdns"
+product = "mDNS"
+cpe = []
+soft = false
+
+[[matches]]
+probe_name = "ssdp"
+pattern = '(?im)^HTTP/1\.[01] 200'
+service = "ssdp"
+product = "UPnP/SSDP"
+cpe = []
+soft = false
+
+[[matches]]
+probe_name = "ssdp"
+pattern = '(?im)^server:\s*([^\r\n]+)'
+service = "ssdp"
+product = "SSDP"
+cpe = []
+soft = false
+
+[[matches]]
+probe_name = "sip"
+pattern = '^SIP/2\.0\s+\d{3}'
+service = "sip"
+product = "SIP"
+cpe = []
+soft = false

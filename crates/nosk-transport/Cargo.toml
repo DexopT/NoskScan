@@ -1,0 +1,23 @@
+[package]
+name = "nosk-transport"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Capability-aware packet transport backends for noskscan."
+
+[features]
+default = []
+afxdp = []
+passive = []
+
+[dependencies]
+nosk-common.workspace = true
+tokio.workspace = true
+socket2.workspace = true
+etherparse.workspace = true
+ipnet.workspace = true
+libc.workspace = true
+rand.workspace = true
+tracing.workspace = true
+serde.workspace = true

@@ -1,0 +1,17 @@
+[package]
+name = "nosk-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+nosk-common.workspace = true
+nosk-transport.workspace = true
+tokio.workspace = true
+serde.workspace = true
+tracing.workspace = true
+rand.workspace = true
+rand_chacha.workspace = true
+etherparse.workspace = true
+ipnet.workspace = true
