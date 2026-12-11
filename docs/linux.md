@@ -11,7 +11,7 @@ Targets exercised by CI and the release workflow:
 | Target | Where it is built |
 | --- | --- |
 | `x86_64-unknown-linux-gnu` | `ubuntu-22.04` CI/release runner |
-| `aarch64-unknown-linux-gnu` | cross-compiled on `ubuntu-22.04` with `gcc-aarch64-linux-gnu` |
+| `aarch64-unknown-linux-gnu` | cross-compiled on `ubuntu-22.04` with `gcc-aarch64-linux-gnu` + `libc6-dev-arm64-cross` |
 | `aarch64-apple-darwin`, `x86_64-apple-darwin` | macOS runners (see the main README) |
 
 ## Prerequisites
