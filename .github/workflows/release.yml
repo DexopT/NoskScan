@@ -108,14 +108,25 @@ jobs:
         run: |
           tag="${GITHUB_REF_NAME}"
           title="NoskScan ${tag#v}"
+          # Collect every artifact exactly once: the *.sha256 glob overlaps the
+          # standalone-binary checksum files, and duplicate names make the
+          # upload API reject a release with HTTP 422.
+          declare -A seen
+          assets=()
+          for file in dist/*.tar.gz dist/*.sha256 dist/nosk-*; do
+            [[ -f "$file" ]] || continue
+            [[ -n "${seen[$file]:-}" ]] && continue
+            seen[$file]=1
+            assets+=("$file")
+          done
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$tag" --repo "$GITHUB_REPOSITORY" dist/*.tar.gz dist/*.sha256 dist/nosk-* --clobber
+            gh release upload "$tag" --repo "$GITHUB_REPOSITORY" "${assets[@]}" --clobber
           else
             gh release create "$tag" \
               --repo "$GITHUB_REPOSITORY" \
               --title "$title" \
               --generate-notes \
-              dist/*.tar.gz dist/*.sha256 dist/nosk-*
+              "${assets[@]}"
           fi
           # A previous failed publish may have left a draft; make the release
           # public and tagged regardless of which branch ran above.
