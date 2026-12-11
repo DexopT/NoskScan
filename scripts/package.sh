@@ -17,6 +17,7 @@
 #   <out>/noskscan-<version>-<triple>.tar.gz
 #   <out>/noskscan-<version>-<triple>.tar.gz.sha256
 #   <out>/nosk-<version>-<triple>            (standalone executable)
+#   <out>/nosk-<version>-<triple>.sha256
 #
 # The tarball unpacks to:
 #   noskscan-<version>-<triple>/
@@ -197,6 +198,7 @@ sha256_file() {
 }
 
 (cd "$out_dir" && sha256_file "$name.tar.gz" > "$name.tar.gz.sha256")
+(cd "$out_dir" && sha256_file "$(basename "$raw_binary")" > "$(basename "$raw_binary").sha256")
 
 info "package contents:"
 tar -tzf "$tarball" | LC_ALL=C sort | sed 's/^/    /'
